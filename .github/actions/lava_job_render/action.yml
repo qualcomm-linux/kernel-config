@@ -51,7 +51,7 @@ runs:
         echo "LAVA artifact prefix: $prefix"
         echo "LAVA_ARTIFACT_PREFIX=$prefix" >> "$GITHUB_ENV"
 
-    - name: Process presigned_urls.json
+    - name: Process artifact URLs
       id: process_urls
       uses: actions/github-script@v7
       env:
@@ -119,7 +119,7 @@ runs:
             core.setOutput('rootfs_name', rootfs_name);
             const rootfsurl = findUrlByFilename(rootfs_name);
             if (!rootfsurl) {
-              core.setFailed(`URL not found in presigned_urls.json for ${rootfs_name}`);
+              core.setFailed(`URL not found in artifact URL manifest for ${rootfs_name}`);
               return;
             }
 
@@ -249,7 +249,8 @@ runs:
       shell: bash
       run: |
         cd ../job_render
-        ramdisk_url="$(aws s3 presign s3://qli-prd-kernel-gh-artifacts/meta-qcom/initramfs-kerneltest-full-image-qcom-armv8a.cpio.gz --expires 604800)"
+        artifact_url_base="https://qli-prod-artifacts.qualcomm.com/qli-prd-kernel-gh-artifacts"
+        ramdisk_url="${artifact_url_base}/meta-qcom/initramfs-kerneltest-full-image-qcom-armv8a.cpio.gz"
 
         # using ramdisk_url
         docker run -i --rm \
@@ -262,7 +263,7 @@ runs:
 
         # using firmware_url
         if [ -n "${{ env.FIRMWARE }}" ]; then
-          firmware_url="$(aws s3 presign s3://qli-prd-kernel-gh-artifacts/meta-qcom/initramfs-firmware-${{ env.FIRMWARE }}-image-qcom-armv8a.cpio.gz --expires 604800)"
+          firmware_url="${artifact_url_base}/meta-qcom/initramfs-firmware-${{ env.FIRMWARE }}-image-qcom-armv8a.cpio.gz"
           docker run -i --rm \
             --user "$(id -u):$(id -g)" \
             --workdir="$PWD" \
