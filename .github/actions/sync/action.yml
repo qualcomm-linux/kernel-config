@@ -97,41 +97,25 @@ runs:
       if: inputs.repo == 'qualcomm-linux/kernel-topics'
       shell: bash
       run: |
-        curl -L \
-        -H "Authorization: Bearer ${{ inputs.GH_TOKEN }}" \
-        -H "Accept: application/vnd.github+json" \
-        -H "X-GitHub-Api-Version: 2022-11-28" \
-        "https://api.github.com/repos/qualcomm-linux/kernel-topics/pulls/${{ inputs.pr_number }}" | \
-        jq --raw-output .body > pr-desc
+        set -euo pipefail
+        curl --fail --location --show-error --silent \
+          -H "Authorization: Bearer ${{ inputs.GH_TOKEN }}" \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2022-11-28" \
+          "https://api.github.com/repos/qualcomm-linux/kernel-topics/pulls/${{ inputs.pr_number }}" | \
+          jq --exit-status --raw-output '
+            if type == "object" and has("body") then .body // ""
+            else error("GitHub pull request response does not contain a body")
+            end
+          ' > pr-desc
         cat pr-desc
 
-    # A cross-topic dependency is only satisfied once it has travelled the whole
-    # promotion path: merged into its own topic branch, tagged, and that tag
-    # recorded in qcom-next.yaml. Until then this PR would be tested against a
-    # tree that does not contain its prerequisite, so the run is stopped.
-    #
-    # "the topic has a tag" is not sufficient on its own: every topic in
-    # qcom-next.yaml already carries a tag from an earlier promotion, so that
-    # test would pass against a tag predating the dependency. The pin has to be
-    # shown to actually contain the dependency's changes.
-    #
-    # Containment is decided by patch id, not by commit ancestry. Topic branches
-    # here are rebased onto each new baseline, which orphans the dependency's
-    # merge commit and re-applies its patches under fresh SHAs, so asking
-    # whether the merge commit is an ancestor of the pin reports "diverged" for
-    # a dependency that is plainly present. git cherry compares patch ids and
-    # sees through the rebase. It is bounded by the dependency PR's own base
-    # commit so only that PR's commits are considered, not everything that
-    # happened to be on the branch when it was opened.
-    #
-    # A patch rewritten while resolving a rebase conflict gets a new patch id
-    # and is reported as missing. That is the remaining false negative here.
-    #
-    # A dependency on another PR against the same topic branch is a stacked PR,
-    # already present in the branch tip this run builds from, so it needs no
-    # promotion. Cycles cannot deadlock: a dependency must be merged, and two
-    # unmerged PRs depending on each other are both simply reported as unmerged.
-    - name: Validate dependency promotions
+    # A declared dependency must be merged before this PR can be tested. CI
+    # then takes the current tip of the dependency PR's target topic branch,
+    # rather than requiring a separate tag/promotion into qcom-next.yaml.
+    # Dependencies on the same topic as this PR are already in the primary
+    # branch tip and need no separate override.
+    - name: Validate declared dependencies
       if: inputs.repo == 'qualcomm-linux/kernel-topics'
       env:
         GH_TOKEN: ${{ inputs.GH_TOKEN }}
@@ -140,17 +124,10 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        config_root="$(cd "${{ github.action_path }}/../../.." && pwd)"
-
-        # The kernel clone made by "Clone repositories" above. Dependency refs
-        # are fetched into it, which keeps this to incremental fetches rather
-        # than a fresh clone of a kernel tree per dependency.
-        CONFIG="$config_root/qcom-next.yaml" \
-        KERNEL_DIR="$GITHUB_WORKSPACE/kernel" python3 <<'PY'
+        python3 <<'PY'
         import json
         import os
         import re
-        import subprocess
         import sys
         import urllib.error
         import urllib.request
@@ -201,9 +178,6 @@ runs:
         token = os.environ.get("GH_TOKEN", "")
         base_pr = str(os.environ["BASE_PR"]).strip()
         primary = os.environ["PRIMARY_TOPIC"].strip()
-        config = os.environ["CONFIG"]
-        kernel_dir = os.environ["KERNEL_DIR"]
-        DEFAULT_TOPICS_URL = f"https://github.com/{REPO}.git"
 
 
         def api(path):
@@ -214,137 +188,6 @@ runs:
                 request.add_header("Authorization", f"Bearer {token}")
             with urllib.request.urlopen(request, timeout=60) as response:
                 return json.loads(response.read())
-
-
-        def git(*args):
-            return subprocess.run(
-                ["git", "-C", kernel_dir, *args],
-                capture_output=True,
-                text=True,
-            )
-
-
-        def have_commit(sha):
-            return git("cat-file", "-e", f"{sha}^{{commit}}").returncode == 0
-
-
-        def missing_patches(slot, repo_url, topic, tag, pin_sha, dep, dep_base):
-            """Return (missing_subjects, error).
-
-            missing_subjects lists the dependency PR's commits whose patch is
-            not present in the promoted pin. An empty list means the pin
-            contains the dependency.
-            """
-            namespace = f"refs/dep/{slot}"
-            refspecs = [
-                f"+refs/pull/{dep}/head:{namespace}/head",
-                f"+refs/tags/{tag}:{namespace}/tag",
-            ]
-            fetched = git("fetch", "--no-tags", "--quiet", repo_url, *refspecs)
-            if fetched.returncode:
-                # The tag may be missing while the branch still has the pin.
-                fetched = git(
-                    "fetch",
-                    "--no-tags",
-                    "--quiet",
-                    repo_url,
-                    f"+refs/pull/{dep}/head:{namespace}/head",
-                    f"+refs/heads/{topic}:{namespace}/branch",
-                )
-                if fetched.returncode:
-                    return None, (
-                        f"could not fetch `{tag}` or `{topic}` and "
-                        f"pull/{dep}/head from {repo_url} "
-                        f"({fetched.stderr.strip().splitlines()[-1:] or ['unknown']})"
-                    )
-
-            if not have_commit(pin_sha):
-                # Pin unreachable from the tag; the branch may still carry it.
-                git(
-                    "fetch",
-                    "--no-tags",
-                    "--quiet",
-                    repo_url,
-                    f"+refs/heads/{topic}:{namespace}/branch",
-                )
-            if not have_commit(pin_sha):
-                return None, (
-                    f"the pinned commit `{pin_sha[:12]}` for `{topic}` is not "
-                    f"reachable from `{tag}` or `{topic}` in {repo_url}"
-                )
-
-            if not have_commit(dep_base):
-                return None, (
-                    f"the base commit of #{dep} (`{dep_base[:12]}`) was not "
-                    "fetched, so its own commits cannot be isolated"
-                )
-
-            # Bounded by dep_base so only this PR's commits are considered.
-            cherry = git("cherry", pin_sha, f"{namespace}/head", dep_base)
-            if cherry.returncode:
-                return None, (
-                    "git cherry failed: "
-                    f"{cherry.stderr.strip().splitlines()[-1:] or ['unknown']}"
-                )
-
-            missing = []
-            for line in cherry.stdout.splitlines():
-                parts = line.split()
-                if len(parts) < 2 or parts[0] != "+":
-                    continue
-                subject = git(
-                    "log", "-1", "--format=%s", parts[1]
-                ).stdout.strip()
-                missing.append(f"{parts[1][:12]} {subject}")
-            return missing, None
-
-
-        def pins(path):
-            """Return {topic: {sha, tag, repo}} from qcom-next.yaml.
-
-            Parsed line by line, like the generator below, so this action does
-            not depend on PyYAML being present on the runner.
-            """
-            entries = {}
-            block = []
-
-            def flush():
-                if not block:
-                    return
-                found = {}
-                for line in block:
-                    stripped = line.strip()
-                    for field in ("name", "branch", "sha", "tag", "repo"):
-                        if stripped.startswith(f"{field}:"):
-                            found[field] = (
-                                stripped.split(":", 1)[1].strip().strip('"')
-                            )
-                            break
-                pin = {
-                    "sha": found.get("sha", ""),
-                    "tag": found.get("tag", ""),
-                    "repo": found.get("repo", ""),
-                }
-                for key in ("name", "branch"):
-                    if found.get(key):
-                        entries[found[key]] = pin
-
-            in_topics = False
-            with open(path, encoding="utf-8") as handle:
-                for line in handle:
-                    if line.startswith("topics:"):
-                        in_topics = True
-                        continue
-                    if not in_topics:
-                        continue
-                    if line.startswith("  - name:"):
-                        flush()
-                        block = [line]
-                        continue
-                    if block:
-                        block.append(line)
-            flush()
-            return entries
 
 
         with open("pr-desc", encoding="utf-8") as handle:
@@ -359,18 +202,16 @@ runs:
 
         print(f"declared dependencies: {', '.join(deps) if deps else '<none>'}")
 
-        pin_for = pins(config)
-        satisfied = []
+        merged = []
         blocked = []
 
-        for index, dep in enumerate(deps):
+        for dep in deps:
             if not dep.isdigit():
                 blocked.append(
                     (
                         dep,
                         "not a PR number. Depends-on must name a kernel-topics "
-                        "PR, because only a merged PR can be traced to a "
-                        "promoted pin.",
+                        "PR.",
                     )
                 )
                 continue
@@ -385,83 +226,38 @@ runs:
                 blocked.append((f"#{dep}", f"could not be read ({error})."))
                 continue
 
+            topic = ((pull.get("base") or {}).get("ref") or "").strip()
+
             if not pull.get("merged_at"):
+                target = f"`{topic}`" if topic else "its target topic branch"
                 blocked.append(
                     (
                         f"#{dep}",
-                        "is not merged into its topic branch yet. It must merge "
-                        "first, then be tagged and promoted.",
+                        f"is not merged into {target} yet. Merge it before "
+                        "rerunning CI.",
                     )
                 )
                 continue
 
-            topic = ((pull.get("base") or {}).get("ref") or "").strip()
+            if not topic:
+                blocked.append(
+                    (f"#{dep}", "has no target topic branch recorded by GitHub.")
+                )
+                continue
 
             if topic == primary:
-                satisfied.append(
+                merged.append(
                     (f"#{dep}", topic, "same topic branch, already in the tip")
                 )
                 continue
 
-            entry = pin_for.get(topic)
-            if entry is None:
-                blocked.append(
-                    (f"#{dep}", f"topic `{topic}` is not listed in qcom-next.yaml.")
-                )
-                continue
+            merged.append((f"#{dep}", topic, "merged; using the current branch tip"))
 
-            tag = entry["tag"]
-            if not tag or tag == "null":
-                blocked.append(
-                    (
-                        f"#{dep}",
-                        f"topic `{topic}` has no tag in qcom-next.yaml. It must "
-                        "be tagged and promoted before this PR can be tested.",
-                    )
-                )
-                continue
-
-            dep_base = ((pull.get("base") or {}).get("sha") or "").strip()
-            if not dep_base:
-                blocked.append(
-                    (f"#{dep}", "has no base commit recorded on the GitHub API.")
-                )
-                continue
-
-            missing, error = missing_patches(
-                slot=index,
-                repo_url=entry["repo"] or DEFAULT_TOPICS_URL,
-                topic=topic,
-                tag=tag,
-                pin_sha=entry["sha"],
-                dep=dep,
-                dep_base=dep_base,
-            )
-            if error is not None:
-                blocked.append((f"#{dep}", error))
-                continue
-
-            if missing:
-                detail = "; ".join(f"`{item}`" for item in missing[:3])
-                if len(missing) > 3:
-                    detail += f" and {len(missing) - 3} more"
-                blocked.append(
-                    (
-                        f"#{dep}",
-                        f"is merged but the promoted pin for `{topic}` (`{tag}`) "
-                        f"does not contain {len(missing)} of its commit(s): "
-                        f"{detail}. A newer tag has to be promoted first.",
-                    )
-                )
-                continue
-
-            satisfied.append((f"#{dep}", topic, tag))
-
-        for ref, topic, detail in satisfied:
-            print(f"dependency {ref}: satisfied by {topic} ({detail})")
+        for ref, topic, detail in merged:
+            print(f"dependency {ref}: {detail} ({topic})")
 
         dep_topics = sorted(
-            {topic for _ref, topic, _detail in satisfied if topic != primary}
+            {topic for _ref, topic, _detail in merged if topic != primary}
         )
         with open("dep-topics", "w", encoding="utf-8") as handle:
             for topic in dep_topics:
@@ -469,7 +265,7 @@ runs:
 
         if not blocked:
             if dep_topics:
-                print("dependency topics taken from qcom-next.yaml: " + ", ".join(dep_topics))
+                print("dependency branch tips: " + ", ".join(dep_topics))
             sys.exit(0)
 
         for ref, reason in blocked:
@@ -478,11 +274,10 @@ runs:
         body = "\n".join(
             [
                 "<!-- qcom-next-dep-gate -->",
-                "### CI not run: a dependency is not promoted yet",
+                "### CI not run: dependency requirements are not met",
                 "",
-                "This PR declares `Depends-on:` prerequisites that have not"
-                " completed the promotion path, so it was not built. Testing it"
-                " now would use a tree without its prerequisites.",
+                "This PR cannot be tested until every declared `Depends-on:` "
+                "PR is merged into its target topic branch.",
                 "",
                 "| Dependency | Reason |",
                 "| --- | --- |",
@@ -490,13 +285,7 @@ runs:
             + [f"| {ref} | {reason} |" for ref, reason in blocked]
             + [
                 "",
-                "Required order for each dependency:",
-                "",
-                "1. The dependency PR merges into its own topic branch.",
-                "2. That topic branch is tagged.",
-                "3. The tag is promoted into `qcom-next.yaml`.",
-                "",
-                "Once that is done, a maintainer needs to re-run this workflow.",
+                "Merge the dependency PRs, then re-run this workflow.",
             ]
         )
 
@@ -517,8 +306,8 @@ runs:
 
         print(
             "::error title=qcom-next dependency::"
-            f"{len(blocked)} dependency/dependencies are not promoted yet; "
-            "see the PR comment for the required order"
+            f"{len(blocked)} dependency/dependencies are not ready; "
+            "see the PR comment for details"
         )
         sys.exit(1)
         PY
@@ -533,18 +322,20 @@ runs:
         config_in="$config_root/qcom-next.yaml"
         config_out="$GITHUB_WORKSPACE/qcom-next-pr.yaml"
 
-        # Only this PR's own topic is overridden to its branch tip; the PR head
-        # is merged on top afterwards. Dependency topics are deliberately left
-        # at whatever qcom-next.yaml pins, because the gate above has already
-        # proved that pin contains them. Overriding them to a live branch tip
-        # would test unpromoted work and make the run unreproducible.
+        # The primary topic and every merged dependency are overridden to their
+        # current branch tips. The PR head is merged on top afterwards.
         topics_file="$GITHUB_WORKSPACE/topic-overrides.txt"
-        printf '%s\n' "$topic_branch" > "$topics_file"
-        sort -u "$topics_file" -o "$topics_file"
+        dep_topics_file="$GITHUB_WORKSPACE/dep-topics"
+        {
+          printf '%s\n' "$topic_branch"
+          if [ -s "$dep_topics_file" ]; then
+            cat "$dep_topics_file"
+          fi
+        } | sort -u > "$topics_file"
 
         deps_file="$GITHUB_WORKSPACE/topic-dependencies.json"
-        if [ -s dep-topics ]; then
-          sort -u dep-topics | jq -R . | jq -s . > "$deps_file"
+        if [ -s "$dep_topics_file" ]; then
+          sort -u "$dep_topics_file" | jq -R . | jq -s . > "$deps_file"
         else
           jq -n '[]' > "$deps_file"
         fi
@@ -582,7 +373,6 @@ runs:
         matched = set()
 
         def flush_topic(topic_block):
-            global matched
             if not topic_block:
                 return
             topic_name = None
@@ -595,12 +385,13 @@ runs:
                         break
             if topic_name:
                 matched.add(topic_name)
+                wrote_depends_on = False
                 for line in topic_block:
                     stripped = line.strip()
                     if stripped.startswith("sha:"):
                         out.append(f"    sha: {overrides[topic_name]}\n")
                     elif stripped.startswith("tag:"):
-                        out.append("    tag: null\n")
+                        continue
                     elif topic_name == primary_topic and stripped.startswith("depends_on:"):
                         raw_deps = stripped.split(":", 1)[1].strip()
                         existing_deps = []
@@ -612,8 +403,11 @@ runs:
                             ]
                         combined_deps = sorted(set(existing_deps + dep_topics))
                         out.append(f"    depends_on: {json.dumps(combined_deps)}\n")
+                        wrote_depends_on = True
                     else:
                         out.append(line)
+                if topic_name == primary_topic and dep_topics and not wrote_depends_on:
+                    out.append(f"    depends_on: {json.dumps(dep_topics)}\n")
             else:
                 out.extend(topic_block)
 
@@ -644,7 +438,6 @@ runs:
                 "    repo: \"https://github.com/qualcomm-linux/kernel-topics.git\"\n",
                 f"    branch: {topic}\n",
                 f"    sha: {overrides[topic]}\n",
-                "    tag: null\n",
                 "    depends_on: []\n",
             ])
 
