@@ -19,6 +19,9 @@ outputs:
   workspace_path:
     description: Sync workspace path
     value: ${{ steps.set-workspace.outputs.workspace }}
+  topic_override_shas_b64:
+    description: Base64-encoded map of the topic branch SHAs used for the candidate
+    value: ${{ steps.topic_overrides.outputs.value }}
 
 runs:
   using: "composite"
@@ -28,6 +31,8 @@ runs:
       run: |
         echo "Cleaning up workspace..."
         rm -rf "${{ github.workspace }}/kernel" "${{ github.workspace }}/automerge"
+        rm -f "${{ github.workspace }}/topic-override-shas.json" \
+          "${{ github.workspace }}/topic-override-shas.jsonl"
         echo "Workspace cleaned successfully!"
 
     - name: Classify sync mode
@@ -447,6 +452,17 @@ runs:
 
         echo "Using qcom-next.yaml with these topic overrides:"
         jq . "$GITHUB_WORKSPACE/topic-override-shas.json"
+
+    - name: Record topic override SHA map
+      id: topic_overrides
+      if: inputs.repo == 'qualcomm-linux/kernel-topics'
+      shell: bash
+      run: |
+        set -euo pipefail
+        overrides="$GITHUB_WORKSPACE/topic-override-shas.json"
+        jq -e 'type == "object" and length > 0' "$overrides" >/dev/null
+        value="$(base64 < "$overrides" | tr -d '\n')"
+        printf 'value=%s\n' "$value" >> "$GITHUB_OUTPUT"
 
     - name: Run auto merge
       id: automerge

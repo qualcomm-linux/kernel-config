@@ -24,11 +24,18 @@ on:
         type: string
         required: true
 
+    outputs:
+      topic_override_shas_b64:
+        description: Base64-encoded map of the topic branch SHAs used for the candidate
+        value: ${{ jobs.build.outputs.topic_override_shas_b64 }}
+
 jobs:
   build:
     runs-on:
       group: GHA-Kernel-SelfHosted-RG
       labels: [ self-hosted, kernel-prd-u2404-x64-large-od-ephem ]
+    outputs:
+      topic_override_shas_b64: ${{ steps.sync.outputs.topic_override_shas_b64 }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
