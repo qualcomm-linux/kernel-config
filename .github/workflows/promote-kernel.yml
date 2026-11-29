@@ -29,6 +29,11 @@ jobs:
     runs-on:
       group: GHA-Kernel-SelfHosted-RG
       labels: [self-hosted, kernel-prd-u2404-x64-large-od-ephem]
+    env:
+      KERNEL_TAG: ${{ inputs.tag }}
+      KERNEL_TYPE: ${{ inputs.kernel_type }}
+      LINUX_VERSION_INPUT: ${{ inputs.linux_version }}
+      REQUESTED_PROMOTION_BRANCH: ${{ inputs.promotion_branch }}
     steps:
       - uses: actions/checkout@v4
 
@@ -48,13 +53,13 @@ jobs:
         id: resolve_tag
         run: |
           cd kernel-src
-          if ! git rev-parse "refs/tags/${{ inputs.tag }}^{commit}" > /dev/null 2>&1; then
-            echo "ERROR: tag '${{ inputs.tag }}' not found in qualcomm-linux/kernel."
+          if ! git rev-parse "refs/tags/${KERNEL_TAG}^{commit}" > /dev/null 2>&1; then
+            echo "ERROR: tag '${KERNEL_TAG}' not found in qualcomm-linux/kernel."
             exit 1
           fi
-          tag_sha=$(git rev-parse "refs/tags/${{ inputs.tag }}^{commit}")
+          tag_sha=$(git rev-parse "refs/tags/${KERNEL_TAG}^{commit}")
           echo "tag_sha=$tag_sha" >> "$GITHUB_OUTPUT"
-          echo "Resolved tag '${{ inputs.tag }}' -> $tag_sha"
+          echo "Resolved tag '${KERNEL_TAG}' -> $tag_sha"
 
       # ── Clone meta-qcom and set up the promotion branch ──
       - name: Clone meta-qcom
@@ -76,16 +81,13 @@ jobs:
           git fetch sgaud-quic
 
       - name: Resolve promotion branch
-        env:
-          REQUESTED_BRANCH: ${{ inputs.promotion_branch }}
-          TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
 
-          if [[ -n "$REQUESTED_BRANCH" ]]; then
-            BRANCH="$REQUESTED_BRANCH"
+          if [[ -n "$REQUESTED_PROMOTION_BRANCH" ]]; then
+            BRANCH="$REQUESTED_PROMOTION_BRANCH"
           else
-            BRANCH="promote-${TAG}"
+            BRANCH="promote-${KERNEL_TAG}"
           fi
 
           BRANCH=$(printf '%s' "$BRANCH" \
@@ -100,8 +102,6 @@ jobs:
           echo "promo_branch=$BRANCH" >> "$GITHUB_ENV"
 
       - name: Resolve kernel promotion target
-        env:
-          KERNEL_TYPE: ${{ inputs.kernel_type }}
         run: |
           set -euo pipefail
 
@@ -148,18 +148,20 @@ jobs:
       # ════════════════════════════════════════════════════════════════
       - name: Update linux-qcom-next recipe
         if: ${{ inputs.kernel_type == 'qcom-next' }}
+        env:
+          TAG_SHA: ${{ steps.resolve_tag.outputs.tag_sha }}
         run: |
           set -euo pipefail
 
-          if [[ -z "${{ inputs.linux_version }}" ]]; then
+          if [[ -z "$LINUX_VERSION_INPUT" ]]; then
             echo "ERROR: linux_version input is required for qcom-next promotion."
             exit 1
           fi
 
           RECIPE="meta-qcom/recipes-kernel/linux/linux-qcom-next_git.bb"
-          NEW_SHA="${{ steps.resolve_tag.outputs.tag_sha }}"
-          NEW_TAG="${{ inputs.tag }}"
-          NEW_VER="${{ inputs.linux_version }}"
+          NEW_SHA="$TAG_SHA"
+          NEW_TAG="$KERNEL_TAG"
+          NEW_VER="$LINUX_VERSION_INPUT"
 
           # Derive the kernel source version from the Makefile at the new tag.
           cd kernel-src
@@ -196,13 +198,15 @@ jobs:
 
       - name: Build qcom-next changelog
         if: ${{ inputs.kernel_type == 'qcom-next' }}
+        env:
+          TAG_SHA: ${{ steps.resolve_tag.outputs.tag_sha }}
         run: |
           set -euo pipefail
           cd kernel-src
 
           OLD_TAG="$old_tag"
           OLD_SHA="$old_sha"
-          NEW_SHA="${{ steps.resolve_tag.outputs.tag_sha }}"
+          NEW_SHA="$TAG_SHA"
           CHANGELOG="$GITHUB_WORKSPACE/changelog.txt"
           ROWS="$GITHUB_WORKSPACE/qcom-next-topic-rows.txt"
 
@@ -268,8 +272,8 @@ jobs:
           git add recipes-kernel/linux/linux-qcom-next_git.bb
           CHANGELOG=$(cat "$GITHUB_WORKSPACE/changelog.txt" 2>/dev/null || echo "")
           git commit \
-            -m "linux-qcom-next: update to tag ${{ inputs.tag }}" \
-            -m "Move to the latest linux-qcom-next release tag ${{ inputs.tag }},"$'\n'"which corresponds to kernel version v${kernel_version}" \
+            -m "linux-qcom-next: update to tag ${KERNEL_TAG}" \
+            -m "Move to the latest linux-qcom-next release tag ${KERNEL_TAG},"$'\n'"which corresponds to kernel version v${kernel_version}" \
             -m "" \
             -m "Changelog:" \
             -m "${CHANGELOG}" \
@@ -285,12 +289,14 @@ jobs:
       # ════════════════════════════════════════════════════════════════
       - name: Update linux-qcom branch recipe
         if: ${{ inputs.kernel_type != 'qcom-next' }}
+        env:
+          TAG_SHA: ${{ steps.resolve_tag.outputs.tag_sha }}
         run: |
           set -euo pipefail
 
           RECIPE="meta-qcom/${recipe_file}"
-          NEW_SHA="${{ steps.resolve_tag.outputs.tag_sha }}"
-          NEW_TAG="${{ inputs.tag }}"
+          NEW_SHA="$TAG_SHA"
+          NEW_TAG="$KERNEL_TAG"
 
           if [[ ! -f "$RECIPE" ]]; then
             echo "ERROR: recipe '$RECIPE' does not exist for kernel branch '${kernel_branch}'."
@@ -319,12 +325,14 @@ jobs:
 
       - name: Build qcom branch changelog
         if: ${{ inputs.kernel_type != 'qcom-next' }}
+        env:
+          TAG_SHA: ${{ steps.resolve_tag.outputs.tag_sha }}
         run: |
           set -euo pipefail
           cd kernel-src
 
           OLD_SHA="$old_sha"
-          NEW_SHA="${{ steps.resolve_tag.outputs.tag_sha }}"
+          NEW_SHA="$TAG_SHA"
           STABLE_TAG="v${linux_version}"
 
           # Ensure the full commit graph is present for both endpoints.
@@ -358,8 +366,8 @@ jobs:
           git add "$recipe_file"
           CHANGELOG=$(cat "$GITHUB_WORKSPACE/changelog.txt" 2>/dev/null || echo "")
           git commit \
-            -m "${recipe_pn}: update to tag ${{ inputs.tag }} v${linux_version}" \
-            -m "Move to the latest ${recipe_pn} release tag ${{ inputs.tag }} from ${kernel_branch}" \
+            -m "${recipe_pn}: update to tag ${KERNEL_TAG} v${linux_version}" \
+            -m "Move to the latest ${recipe_pn} release tag ${KERNEL_TAG} from ${kernel_branch}" \
             -m "" \
             -m "Changelog:" \
             -m "${CHANGELOG}" \
@@ -381,9 +389,9 @@ jobs:
           cd meta-qcom
 
           BRANCH="$promo_branch"
-          TAG="${{ inputs.tag }}"
+          TAG="$KERNEL_TAG"
 
-          if [[ "${{ inputs.kernel_type }}" == "qcom-next" ]]; then
+          if [[ "$KERNEL_TYPE" == "qcom-next" ]]; then
             ROWS="$GITHUB_WORKSPACE/qcom-next-topic-rows.txt"
             PR_TITLE="linux-qcom-next: update to tag ${TAG}"
             if [[ -s "$ROWS" ]]; then
