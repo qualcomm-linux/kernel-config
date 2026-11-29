@@ -308,7 +308,16 @@ jobs:
 
           # Derive LINUX_VERSION from the kernel Makefile at the new tag
           cd kernel-src
-          VER=$(git show "$NEW_SHA:Makefile" | awk '/^VERSION =/{v=$3} /^PATCHLEVEL =/{p=$3} /^SUBLEVEL =/{s=$3} END{print v"."p"."s}')
+          VER=$(git show "$NEW_SHA:Makefile" | awk '
+            /^VERSION =/{v=$3}
+            /^PATCHLEVEL =/{p=$3}
+            /^SUBLEVEL =/{s=$3}
+            END {
+              if (s == "0")
+                print v "." p
+              else
+                print v "." p "." s
+            }')
           cd "$GITHUB_WORKSPACE"
 
           echo "Old SHA      : $OLD_SHA  ->  New SHA : $NEW_SHA"
