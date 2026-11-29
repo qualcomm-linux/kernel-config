@@ -226,7 +226,6 @@ jobs:
         env:
           TARGET_REPO: ${{ inputs.repo }}
           PR_NUMBER: ${{ inputs.pr }}
-          TOPIC_BRANCH: ${{ inputs.ref }}
           HEAD_SHA: ${{ inputs.sha }}
           # qcom-next.yaml is read from this checkout, so this commit pins the
           # baseline and every other topic SHA that went into the tree.
@@ -236,6 +235,8 @@ jobs:
           RESULT_LOADING: ${{ needs.loading.result }}
           RESULT_BUILD: ${{ needs.build.result }}
           RESULT_BUILD_RT: ${{ needs.build_rt.result }}
+          BUILD_TOPIC_OVERRIDE_SHAS_B64: ${{ needs.build.outputs.topic_override_shas_b64 }}
+          BUILD_RT_TOPIC_OVERRIDE_SHAS_B64: ${{ needs.build_rt.outputs.topic_override_shas_b64 }}
         with:
           github-token: ${{ secrets.PAT || github.token }}
           script: |
@@ -246,11 +247,78 @@ jobs:
             }
 
             const pr = process.env.PR_NUMBER;
-            const topic = process.env.TOPIC_BRANCH;
-            const sha = process.env.HEAD_SHA;
+            const prHeadSha = process.env.HEAD_SHA;
             const configRepo = process.env.CONFIG_REPO;
             const configSha = process.env.CONFIG_SHA;
             const configRef = process.env.CONFIG_REF;
+
+            const decodeOverrides = (value, stage) => {
+              if (!value) {
+                return null;
+              }
+
+              try {
+                const overrides = JSON.parse(Buffer.from(value, 'base64').toString('utf8'));
+                if (!overrides || Array.isArray(overrides) || typeof overrides !== 'object') {
+                  throw new Error('expected a JSON object');
+                }
+
+                for (const [branch, sha] of Object.entries(overrides)) {
+                  if (!branch || typeof sha !== 'string' || !/^[0-9a-f]{40}$/i.test(sha)) {
+                    throw new Error(`invalid override for ${branch || '<empty branch>'}`);
+                  }
+                }
+
+                return Object.fromEntries(
+                  Object.entries(overrides).sort(([left], [right]) => left.localeCompare(right)),
+                );
+              } catch (error) {
+                core.warning(`Unable to decode ${stage} topic override SHAs: ${error}`);
+                return null;
+              }
+            };
+
+            const buildOverrides = decodeOverrides(
+              process.env.BUILD_TOPIC_OVERRIDE_SHAS_B64,
+              'build',
+            );
+            const buildRtOverrides = decodeOverrides(
+              process.env.BUILD_RT_TOPIC_OVERRIDE_SHAS_B64,
+              'build_rt',
+            );
+            const sameOverrides = buildOverrides && buildRtOverrides
+              && JSON.stringify(buildOverrides) === JSON.stringify(buildRtOverrides);
+            const overrideRows = [];
+
+            const addOverrideRows = (stages, overrides) => {
+              if (!overrides) {
+                return;
+              }
+              for (const [branch, sha] of Object.entries(overrides)) {
+                overrideRows.push(`| ${stages} | \`${branch}\` | \`${sha}\` |`);
+              }
+            };
+
+            if (sameOverrides) {
+              addOverrideRows('`build`, `build_rt`', buildOverrides);
+            } else {
+              addOverrideRows('`build`', buildOverrides);
+              addOverrideRows('`build_rt`', buildRtOverrides);
+            }
+
+            const overrideSection = overrideRows.length
+              ? [
+                  '#### Candidate topic overrides',
+                  '',
+                  '| Workflow job(s) | Topic branch | SHA |',
+                  '| --- | --- | --- |',
+                  ...overrideRows,
+                ]
+              : [
+                  '#### Candidate topic overrides',
+                  '',
+                  'Unavailable: this workflow failed before the topic candidate was generated.',
+                ];
 
             const stages = [
               ['loading', process.env.RESULT_LOADING],
@@ -269,22 +337,25 @@ jobs:
               '### Topic branch CI failed — tree reproduction',
               '',
               'This branch is not built on its own. CI rebuilds the whole `qcom-next`',
-              'tree from `qcom-next.yaml` with this topic pinned to the PR head, so the',
-              'tree is defined by the inputs below rather than by this branch alone.',
+              'tree from `qcom-next.yaml`, then applies the exact branch-tip SHA overrides',
+              'captured below before merging the PR head.',
               '',
               '| Input | Value |',
               '| --- | --- |',
               `| Run | [${context.runId} (attempt ${attempt})](${runUrl}) |`,
               `| Failed stage(s) | ${failed.length ? failed.map((n) => '`' + n + '`').join(', ') : 'see the run'} |`,
               `| kernel-config | [\`${configSha}\`](${configUrl}) (\`${configRef}\`) |`,
-              `| Topic pinned | \`${topic}\` -> \`${sha}\` |`,
+              `| PR head merged after candidate | \`${prHeadSha}\` |`,
+              `| Candidate topic/dependency SHAs | ${overrideRows.length ? 'see table below' : 'unavailable'} |`,
               `| PR | \`${owner}/${repo}\`#${pr} |`,
               '| automerge | `sgaud-quic/automerge` @ `sha_config_yaml` |',
               '| rerere cache | `qualcomm-linux/kernel-rrcache` |',
               '',
+              ...overrideSection,
+              '',
               `\`qcom-next.yaml\` at kernel-config \`${configSha.slice(0, 12)}\` pins the baseline`,
-              'and every other topic to an explicit SHA, so checking that commit out and',
-              'overriding only this topic reproduces the same tree.',
+              'and every non-overridden topic to an explicit SHA. The table above captures',
+              'the exact topic and dependency overrides used by each build job.',
               '',
               '<details><summary>Rebuild the exact tree</summary>',
               '',
@@ -301,12 +372,10 @@ jobs:
               '# 3. automerge tooling, same branch CI uses',
               'git clone --branch sha_config_yaml https://github.com/sgaud-quic/automerge.git',
               '',
-              '# 4. Override this topic and each merged dependency topic',
+              '# 4. Apply the exact candidate topic overrides from the table above',
               `cp ${configRepo.split('/')[1]}/qcom-next.yaml qcom-next-pr.yaml`,
-              `#    In qcom-next-pr.yaml, under the entry for '${topic}', set:`,
-              `#      sha: ${sha}`,
-              "#    Repeat the SHA override for every merged branch named by a 'Depends-on:' line.",
-              '#    CI uses the current tip of each dependency branch.',
+              '#    Set each listed topic branch to its recorded SHA and remove any tag field.',
+              '#    If build and build_rt differ, use the matching table for that job.',
               '',
               '# 5. Reassemble the tree',
               'cd kernel',
@@ -314,8 +383,7 @@ jobs:
               'git config user.name "Your Name"',
               '../automerge/ci-merge --yaml-config ../qcom-next-pr.yaml \\',
               '  -t head -i qcom-next \\',
-              '  -c https://github.com/qualcomm-linux/kernel-rrcache \\',
-              '  -n -p | tee ../merge.log',
+              '  -c https://github.com/qualcomm-linux/kernel-rrcache | tee ../merge.log',
               '',
               '# 6. Merge this PR on top, as CI does',
               `git fetch https://github.com/${owner}/${repo}.git pull/${pr}/head:pr-${pr}`,

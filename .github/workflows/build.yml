@@ -35,6 +35,9 @@ on:
       kernel_version:
         description: "Kernel version built"
         value: ${{ jobs.build.outputs.kernel_version }}
+      topic_override_shas_b64:
+        description: Base64-encoded map of the topic branch SHAs used for the candidate
+        value: ${{ jobs.build.outputs.topic_override_shas_b64 }}
 
 jobs:
   build:
@@ -47,6 +50,7 @@ jobs:
       AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION }}
     outputs:
       kernel_version: ${{ steps.build_workspace.outputs.kernel_version }}
+      topic_override_shas_b64: ${{ steps.sync.outputs.topic_override_shas_b64 }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
