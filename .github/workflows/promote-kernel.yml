@@ -4,18 +4,19 @@ on:
   workflow_dispatch:
     inputs:
       kernel_type:
-        description: "Kernel flavour to promote"
+        description: "Kernel flavour/branch to promote: qcom-next or a kernel branch (e.g. qcom-6.18.y, qcom-7.3)"
         type: choice
         required: true
         options:
           - qcom-next
-          - qcom-6.18
+          - qcom-6.18.y
+          - qcom-7.3-es
       tag:
         description: "Kernel tag to promote (e.g. qcom-next-7.1-rc6-20260609 or qcom-6.18.y-20260609)"
         type: string
         required: true
       linux_version:
-        description: "LINUX_VERSION value for qcom-next recipe (e.g. 7.0+7.1-rc6). Ignored for qcom-6.18."
+        description: "LINUX_VERSION value for qcom-next recipe (e.g. 7.0+7.1-rc6). Ignored for branch promotions."
         type: string
         required: false
       promotion_branch:
@@ -97,6 +98,49 @@ jobs:
 
           echo "Promotion branch: $BRANCH"
           echo "promo_branch=$BRANCH" >> "$GITHUB_ENV"
+
+      - name: Resolve kernel promotion target
+        env:
+          KERNEL_TYPE: ${{ inputs.kernel_type }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$KERNEL_TYPE" == "qcom-next" ]]; then
+            echo "kernel_flavour=qcom-next" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          if [[ ! "$KERNEL_TYPE" =~ ^qcom-[A-Za-z0-9._-]+$ ]]; then
+            echo "ERROR: kernel_type must be 'qcom-next' or a qcom branch name such as qcom-6.18.y."
+            exit 1
+          fi
+
+          config="$GITHUB_WORKSPACE/ci/META_QCOM_KERNEL_RECIPES.json"
+          if [[ ! -f "$config" ]]; then
+            echo "ERROR: missing kernel recipe mapping: $config"
+            exit 1
+          fi
+
+          kernel_branch="$(jq -r --arg branch "$KERNEL_TYPE" '.aliases[$branch] // $branch' "$config")"
+          recipe_file="$(jq -r --arg branch "$kernel_branch" '.branches[$branch].recipe // empty' "$config")"
+          recipe_pn="$(jq -r --arg branch "$kernel_branch" '.branches[$branch].recipe_pn // empty' "$config")"
+
+          if [[ -z "$recipe_file" || -z "$recipe_pn" ]]; then
+            echo "ERROR: no meta-qcom recipe mapping found for '$KERNEL_TYPE' (resolved branch '$kernel_branch')."
+            echo "Add it to ci/META_QCOM_KERNEL_RECIPES.json under .branches."
+            echo "Configured branches:"
+            jq -r '.branches | keys[] | "  - " + .' "$config"
+            exit 1
+          fi
+
+          echo "Kernel branch : $kernel_branch"
+          echo "Recipe file   : $recipe_file"
+          echo "Recipe package: $recipe_pn"
+
+          echo "kernel_flavour=qcom-branch" >> "$GITHUB_ENV"
+          echo "kernel_branch=$kernel_branch" >> "$GITHUB_ENV"
+          echo "recipe_file=$recipe_file" >> "$GITHUB_ENV"
+          echo "recipe_pn=$recipe_pn" >> "$GITHUB_ENV"
 
       # ════════════════════════════════════════════════════════════════
       # qcom-next promotion
@@ -235,18 +279,23 @@ jobs:
           git push sgaud-quic HEAD:"$BRANCH" -f
 
       # ════════════════════════════════════════════════════════════════
-      # qcom-6.18 promotion
+      # Generic qcom branch promotion
       # Changes: # tag: comment, SRCREV
       # PR body includes a changelog from git log between old and new tag
       # ════════════════════════════════════════════════════════════════
-      - name: Update linux-qcom-6.18 recipe
-        if: ${{ inputs.kernel_type == 'qcom-6.18' }}
+      - name: Update linux-qcom branch recipe
+        if: ${{ inputs.kernel_type != 'qcom-next' }}
         run: |
           set -euo pipefail
 
-          RECIPE="meta-qcom/recipes-kernel/linux/linux-qcom_6.18.bb"
+          RECIPE="meta-qcom/${recipe_file}"
           NEW_SHA="${{ steps.resolve_tag.outputs.tag_sha }}"
           NEW_TAG="${{ inputs.tag }}"
+
+          if [[ ! -f "$RECIPE" ]]; then
+            echo "ERROR: recipe '$RECIPE' does not exist for kernel branch '${kernel_branch}'."
+            exit 1
+          fi
 
           # Capture old SRCREV for changelog range
           OLD_SHA=$(grep -oP '(?<=SRCREV \?= ").*(?=")' "$RECIPE" || true)
@@ -268,8 +317,8 @@ jobs:
           echo "old_sha=$OLD_SHA" >> "$GITHUB_ENV"
           echo "linux_version=$VER" >> "$GITHUB_ENV"
 
-      - name: Build 6.18 changelog
-        if: ${{ inputs.kernel_type == 'qcom-6.18' }}
+      - name: Build qcom branch changelog
+        if: ${{ inputs.kernel_type != 'qcom-next' }}
         run: |
           set -euo pipefail
           cd kernel-src
@@ -279,7 +328,7 @@ jobs:
           STABLE_TAG="v${linux_version}"
 
           # Ensure the full commit graph is present for both endpoints.
-          git fetch --filter=blob:none origin qcom-6.18.y
+          git fetch --filter=blob:none origin "${kernel_branch}"
 
           # Fetch the upstream stable tag so its commits can be excluded.
           # Try the qcom kernel repo first; fall back to Torvalds tree if not present.
@@ -297,8 +346,8 @@ jobs:
 
           echo "Changelog has $(wc -l < "$GITHUB_WORKSPACE/changelog.txt") entries."
 
-      - name: Commit and push 6.18 update
-        if: ${{ inputs.kernel_type == 'qcom-6.18' }}
+      - name: Commit and push qcom branch update
+        if: ${{ inputs.kernel_type != 'qcom-next' }}
         run: |
           set -euo pipefail
           cd meta-qcom
@@ -306,11 +355,11 @@ jobs:
           BRANCH="$promo_branch"
           git checkout -B "$BRANCH" origin/master
 
-          git add recipes-kernel/linux/linux-qcom_6.18.bb
+          git add "$recipe_file"
           CHANGELOG=$(cat "$GITHUB_WORKSPACE/changelog.txt" 2>/dev/null || echo "")
           git commit \
-            -m "linux-qcom-6.18 : update to tag ${{ inputs.tag }} v${linux_version}" \
-            -m "Move to the latest linux-qcom-6.18 release tag ${{ inputs.tag }}" \
+            -m "${recipe_pn}: update to tag ${{ inputs.tag }} v${linux_version}" \
+            -m "Move to the latest ${recipe_pn} release tag ${{ inputs.tag }} from ${kernel_branch}" \
             -m "" \
             -m "Changelog:" \
             -m "${CHANGELOG}" \
@@ -352,8 +401,8 @@ jobs:
             PR_BODY="$(printf 'Move to the latest linux-qcom-next release tag %s, which corresponds to kernel version v%s\n\nChangelog:\n\n%s' "${TAG}" "${kernel_version}" "${PR_CHANGELOG}")"
           else
             CHANGELOG=$(cat "$GITHUB_WORKSPACE/changelog.txt" 2>/dev/null || echo "")
-            PR_TITLE="linux-qcom-6.18 : update to tag ${TAG} v${linux_version}"
-            PR_BODY="$(printf 'Move to the latest linux-qcom-6.18 release tag %s\n\nChangelog:\n%s' "${TAG}" "${CHANGELOG}")"
+            PR_TITLE="${recipe_pn}: update to tag ${TAG} v${linux_version}"
+            PR_BODY="$(printf 'Move to the latest %s release tag %s from %s\n\nChangelog:\n%s' "${recipe_pn}" "${TAG}" "${kernel_branch}" "${CHANGELOG}")"
           fi
 
           # Write body to a temp file to avoid shell quoting and length issues

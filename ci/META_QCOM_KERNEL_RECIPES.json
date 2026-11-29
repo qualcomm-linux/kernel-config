@@ -1,0 +1,13 @@
+{
+  "aliases": {},
+  "branches": {
+    "qcom-6.18.y": {
+      "recipe": "recipes-kernel/linux/linux-qcom_6.18.bb",
+      "recipe_pn": "linux-qcom-6.18"
+    },
+    "qcom-7.3-es": {
+      "recipe": "recipes-kernel/linux/linux-qcom-es_7.3.bb",
+      "recipe_pn": "linux-qcom-es-7.3"
+    }
+  }
+}
