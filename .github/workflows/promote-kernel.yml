@@ -441,10 +441,14 @@ jobs:
 
           if [[ -n "$EXISTING_PR" ]]; then
             echo "Updating open PR #${EXISTING_PR} title and body."
-            gh pr edit "$EXISTING_PR" \
-              --repo qualcomm-linux/meta-qcom \
-              --title "$PR_TITLE" \
-              --body-file "$BODY_FILE"
+            # Avoid gh pr edit because the Ubuntu package queries the removed
+            # classic-projects GraphQL field before applying the update.
+            jq -n --arg title "$PR_TITLE" --rawfile body "$BODY_FILE" \
+              '{title: $title, body: $body}' \
+              | gh api --method PATCH \
+                  --header "Content-Type: application/json" \
+                  "repos/qualcomm-linux/meta-qcom/pulls/${EXISTING_PR}" \
+                  --input - > /dev/null
           else
             echo "No open PR found for branch ${BRANCH}. Creating new PR."
             gh pr create \
