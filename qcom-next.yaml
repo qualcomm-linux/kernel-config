@@ -7,7 +7,7 @@ topics:
   - name: tech/bsp/clk
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/bsp/clk
-    sha: 443bd58712afe0094e67d3e5b4ea04689f32f296
+    sha: ca726c86f0a8c822553447aa2c45aef52e811687
   - name: tech/bsp/devfreq
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/bsp/devfreq
@@ -31,15 +31,15 @@ topics:
   - name: tech/bsp/soc-infra
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/bsp/soc-infra
-    sha: 76d80866bef933a3eff65f38ccb17f1055be8f6d
+    sha: debad7b8a682c3f5e95d2ad499fffbf844e440ba
   - name: tech/bus/pci/all
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/bus/pci/all
-    sha: 264479f33f4fbd988d553164e56885f159d1a4d5
+    sha: 988ee39283b557ad3e64ee061065c698834b256e
   - name: tech/bus/usb/all
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/bus/usb/all
-    sha: ba747a89245f69b3f032aa3a837a915190ae51aa
+    sha: 02be2d12174d8b5bcfd86817f70cf699f6b4c76b
   - name: tech/debug/hwtracing
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/debug/hwtracing
@@ -51,19 +51,19 @@ topics:
   - name: tech/pmic/all
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/pmic/all
-    sha: d517c3e1ca6db876b9d2c1946971c27fcae3649f
+    sha: 32b50e1d34a9a35db1fe7bf6d5889eefb0e7e51d
   - name: tech/mem/all
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mem/all
-    sha: 5d786d3550041b15048ab624b4b9d46493685aad
+    sha: f95a22329490d3274aabd8c8ce731972fa037dcf
   - name: tech/mm/audio/all
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mm/audio/all
-    sha: 4f954f50490cb0af3c6a9607f6e0de4ef4b3a3ad
+    sha: bb647eaed59af9e645e7adba94446c8e14fffa33
   - name: tech/mm/camss
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mm/camss
-    sha: 3b72597116cbe69b960abd0fb88c512c95306350
+    sha: 36e18f2bc09d3cc3e3c32a62dc75312e351bcd6a
   - name: tech/mm/drm
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mm/drm
@@ -71,7 +71,7 @@ topics:
   - name: tech/mm/fastrpc
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mm/fastrpc
-    sha: da8279e9c800a431030ce600b6c9b15d4fac28b2
+    sha: 3306d40fbb6bd6c23015902bcf390635772fa77c
   - name: tech/mm/phy
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mm/phy
@@ -79,19 +79,19 @@ topics:
   - name: tech/mm/video
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mm/video
-    sha: 061ef496dd0434314939d2bd174c861a1de262fd
+    sha: 980b4aebf778342a22a95b08b4ae7a8ef1f85e87
   - name: tech/mm/gpu
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mm/gpu
-    sha: 6f7abdffa94fae99ce742273ac140a08c5228c9f
+    sha: bc7639974564a5402419308bbe6df17c2d05b476
   - name: tech/net/ath
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/net/ath
-    sha: 56c68e5c739aebbd01c413193e4689992cec3335
+    sha: 7350199c7f9f9a15c6eb33a35b37584819d2f7e2
   - name: tech/net/eth
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/net/eth
-    sha: 4d556571888481060b98d3f7202311ab0cbedc54
+    sha: f69e73fedb66096f3c1509cdcab9c1eab824d3e9
   - name: tech/net/bluetooth
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/net/bluetooth
@@ -99,15 +99,15 @@ topics:
   - name: tech/pm/power
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/pm/power
-    sha: 29c839eed9785e2eeb471105dc5fa4398abfe8cf
+    sha: 9536544ef6496a5243399507957d73b6b26a798c
   - name: tech/pm/thermal
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/pm/thermal
-    sha: 000ea55a2de3fd3f37da06c7f080a2de60eedcb3
+    sha: 0d62646c03181b012da61cb58efc21eb60d53383
   - name: tech/security/crypto
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/security/crypto
-    sha: 973a3815c26105147c2957fe2ad61d589392d261
+    sha: 7278ecc3b1d292a5d64712e0775c3f8c3fdeadf1
   - name: tech/security/optee-next
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/security/optee-next
@@ -119,7 +119,7 @@ topics:
   - name: tech/storage/all
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/storage/all
-    sha: 5929ee035ff8ad299f49b841ae9ee8cdf89428ad
+    sha: d2d269660b7b85755f549195aef6d6be8f6749af
   - name: tech/virt/gunyah
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/virt/gunyah
@@ -127,19 +127,19 @@ topics:
   - name: tech/all/dt/qcs6490
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/dt/qcs6490
-    sha: db1502cbdbf0e1c3954e0f9e161caf8bc99fb73f
+    sha: f249fa456f682318c14d537611a7840098fac1b2
   - name: tech/all/dt/qcs9100
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/dt/qcs9100
-    sha: 492f8ebae233d674fc22fb8b0341df3de5160a0c
+    sha: b5ec6ac2b8ea512aad8dea327fc56985846658b3
   - name: tech/all/dt/qcs8300
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/dt/qcs8300
-    sha: 04e89fef07e984710ac7adf256f306b3bdfb117a
+    sha: 26ae195e5baaee30378e2f7b9c9ce4f4984c4913
   - name: tech/all/dt/qcs615
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/dt/qcs615
-    sha: ad252a3e187c63a92abc59761ffdcc649799ee68
+    sha: 9903932efa3be340fc245d43bf80a5bcc1686f05
   - name: tech/all/dt/eliza
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/dt/eliza
@@ -147,19 +147,19 @@ topics:
   - name: tech/all/dt/hamoa
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/dt/hamoa
-    sha: 41f3035af5e3ed5df14f57fe9ddae12013a0c084
+    sha: 9a7701bf4e4755732fae5d22a1e311975e3a728b
   - name: tech/all/dt/glymur
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/dt/glymur
-    sha: 3d4e90f38b63e733c3cc42e12812f3b42112ee6b
+    sha: b34ed5f04eedf3ee161fe56a8edb8d73eab9f7a5
   - name: tech/all/dt/kaanapali
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/dt/kaanapali
-    sha: 35c500773ecb69ff7a1f528a642a8effefeb81c5
+    sha: ca021aede960172acf5e0be60bdec6693c0e3c87
   - name: tech/all/dt/pakala
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/dt/pakala
-    sha: 94fc066991028f905f902d770a4131d77afe7f0c
+    sha: 4cef81525243280593cd60d584c02659a56aea73
   - name: tech/all/hawi
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/hawi
@@ -167,19 +167,19 @@ topics:
   - name: tech/all/maili
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/maili
-    sha: 752dd598afef12c4fb2efe224abf343b16065393
+    sha: b56d94f78b96d2162204e57b06eafa4bceb88e3e
   - name: tech/all/shikra
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/shikra
-    sha: 438e3e854e16914654779852c53386c5348784a2
+    sha: cc8a93c482c0c9993ce78634eeb6180a3b8aa2d2
   - name: tech/all/config
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/config
-    sha: 5d707d020e4ab97f1cc12bcd525132b83d6b8937
+    sha: 85846e4bf1e5393b15d9ea8a201aae47f07005fb
   - name: tech/overlay/dt
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/overlay/dt
-    sha: 0eecc056170fdfb4a45ca2ccc1e74017329be2e6
+    sha: 9e76272b2dc9df25a3bb51b945b4e45c641736ff
   - name: tech/all/workaround
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/workaround
@@ -187,11 +187,11 @@ topics:
   - name: tech/mproc/all
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mproc/all
-    sha: cee9395acd8043be0644b25c34bfa86623f2b935
+    sha: 80f1fcf174895fb2b8e85df7cea79a583b19f154
   - name: tech/noup/debug/all
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/noup/debug/all
-    sha: 239447a5a9d6fbc74e745b7498dbd613d6f47c3a
+    sha: 67e20668d85888aaf3267ce8a5a6d6658a3f6abc
   - name: tech/hwe/unoq
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/hwe/unoq
@@ -199,4 +199,4 @@ topics:
   - name: early/hwe/nord
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: early/hwe/nord
-    sha: 16335580177cde28b329685a2404bb148e7962a2
+    sha: 3f17b3c4852b4050fc614dee22b8fcb9198d4380
