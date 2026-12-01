@@ -122,6 +122,30 @@ jobs:
           LAVA_NAME: ${{ matrix.rootfs_matrix.lavaname }}
           rootfs: ${{ matrix.rootfs_matrix.rootfs }}
 
+      - name: Set LAVA job priority
+        env:
+          LAVA_PRIORITY: ${{ matrix.rootfs_matrix.lava_priority || 'high' }}
+        run: |
+          set -euo pipefail
+
+          case "$LAVA_PRIORITY" in
+            high|50) ;;
+            *)
+              echo "ERROR: unsupported LAVA priority '$LAVA_PRIORITY'."
+              exit 1
+              ;;
+          esac
+
+          definition="../job_render/renders/lava_job_definition.yaml"
+          if ! grep -qx 'priority: high' "$definition"; then
+            echo "ERROR: rendered LAVA job does not contain the expected top-level priority."
+            exit 1
+          fi
+
+          # job_render hardcodes high priority; adjust it before submission.
+          sed -i "s/^priority: high$/priority: ${LAVA_PRIORITY}/" "$definition"
+          echo "LAVA job priority: $LAVA_PRIORITY"
+
       - name: Submit lava job
         id: submit_job
         run: |
