@@ -1,0 +1,462 @@
+---
+name: qcom-next promote baseline
+run-name: qcom-next baseline ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Baseline tag to promote, for example v7.4-rc5
+        type: string
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  # Share the config-PR creator lock with topic-tip syncs. Both workflows edit
+  # qcom-next.yaml, so running their open-PR checks concurrently can race.
+  group: qcom-next-sync-tips
+  cancel-in-progress: false
+
+env:
+  TOPICS_REPO: qualcomm-linux/kernel-topics
+  AUTOMERGE_REPO: sgaud-quic/automerge
+  AUTOMERGE_REF: sha_config_yaml
+  RERERE_CACHE: https://github.com/qualcomm-linux/kernel-rrcache
+
+jobs:
+  promote:
+    name: Validate and promote qcom-next baseline
+    runs-on:
+      group: GHA-Kernel-SelfHosted-RG
+      labels: [self-hosted, kernel-prd-u2404-x64-large-od-ephem]
+    steps:
+      - name: Checkout kernel-config
+        uses: actions/checkout@v4
+        with:
+          path: kernel-config
+          fetch-depth: 0
+          token: ${{ secrets.PAT || secrets.SPAT || github.token }}
+          persist-credentials: false
+
+      - name: Resolve baseline tag SHA
+        id: resolve
+        working-directory: kernel-config
+        env:
+          BASELINE_TAG_INPUT: ${{ inputs.tag }}
+          PUSH_TOKEN: ${{ secrets.PAT || secrets.SPAT || github.token }}
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+
+          def fail(message):
+              print(f"::error title=qcom-next baseline::{message}")
+              sys.exit(1)
+
+
+          def unquote(value):
+              value = value.strip()
+              if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                  return value[1:-1]
+              return value
+
+
+          tag = os.environ["BASELINE_TAG_INPUT"].strip()
+          if not tag:
+              fail("a baseline tag is required")
+
+          tag_ref = f"refs/tags/{tag}"
+          if subprocess.run(["git", "check-ref-format", tag_ref]).returncode:
+              fail(f"invalid tag name: {tag}")
+
+          in_baseline = False
+          baseline_repo = ""
+          for line in Path("qcom-next.yaml").read_text(encoding="utf-8").splitlines():
+              if line.startswith("baseline:"):
+                  in_baseline = True
+                  continue
+              if in_baseline and line.startswith("topics:"):
+                  break
+              if in_baseline and line.startswith("  repo:"):
+                  baseline_repo = unquote(line[len("  repo:"):])
+                  break
+
+          if not baseline_repo:
+              fail("baseline.repo is missing from qcom-next.yaml")
+
+          url = baseline_repo
+          token = os.environ.get("PUSH_TOKEN", "")
+          marker = "https://github.com/"
+          if token and url.startswith(marker):
+              url = f"https://x-access-token:{token}@github.com/{url[len(marker):]}"
+
+          try:
+              listing = subprocess.run(
+                  ["git", "ls-remote", "--tags", url, tag_ref, f"{tag_ref}^{{}}"],
+                  check=True,
+                  text=True,
+                  capture_output=True,
+              ).stdout
+          except subprocess.CalledProcessError as error:
+              fail(f"unable to resolve tag '{tag}' from '{baseline_repo}': {error.stderr.strip()}")
+
+          direct = ""
+          peeled = ""
+          for line in listing.splitlines():
+              parts = line.split("\t")
+              if len(parts) != 2:
+                  continue
+              sha, ref = parts
+              if ref == tag_ref:
+                  direct = sha
+              elif ref == f"{tag_ref}^{{}}":
+                  peeled = sha
+
+          sha = (peeled or direct).strip().lower()
+          if not re.fullmatch(r"[0-9a-f]{40}", sha):
+              fail(f"tag '{tag}' was not found in '{baseline_repo}'")
+
+          safe_tag = re.sub(r"[^A-Za-z0-9._-]+", "-", tag).strip(".-")
+          if not safe_tag:
+              fail(f"tag '{tag}' cannot form a pull request branch name")
+          pr_branch = f"tmp/qcom-next-baseline-{safe_tag}-{sha[:12]}"
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"baseline_tag={tag}\n")
+              output.write(f"baseline_sha={sha}\n")
+              output.write(f"pr_branch={pr_branch}\n")
+
+          print(f"{tag} -> {sha}")
+          PY
+
+      - name: Check for a competing qcom-next config PR
+        id: guard
+        working-directory: kernel-config
+        env:
+          API_TOKEN: ${{ secrets.PAT || secrets.SPAT || github.token }}
+          PR_BRANCH: ${{ steps.resolve.outputs.pr_branch }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE:-}" != "branch" ]; then
+            echo "::error title=qcom-next baseline::run this workflow from a branch, not a tag"
+            exit 1
+          fi
+          BASE_BRANCH="$GITHUB_REF_NAME" python3 <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+
+          def fail(message):
+              print(f"::error title=qcom-next baseline::{message}")
+              sys.exit(1)
+
+
+          def api(path):
+              request = urllib.request.Request(f"https://api.github.com{path}")
+              request.add_header("Accept", "application/vnd.github+json")
+              request.add_header("X-GitHub-Api-Version", "2022-11-28")
+              token = os.environ.get("API_TOKEN", "")
+              if token:
+                  request.add_header("Authorization", f"Bearer {token}")
+              try:
+                  with urllib.request.urlopen(request, timeout=60) as response:
+                      return json.loads(response.read())
+              except (urllib.error.HTTPError, urllib.error.URLError, OSError) as error:
+                  fail(f"could not list open qcom-next config PRs: {error}")
+
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          base_branch = os.environ["BASE_BRANCH"]
+          pr_branch = os.environ["PR_BRANCH"]
+          pulls = api(
+              f"/repos/{repo}/pulls?state=open&base="
+              f"{urllib.parse.quote(base_branch, safe='')}&per_page=100"
+          )
+
+          blocking = []
+          for pull in pulls:
+              number = pull["number"]
+              files = api(f"/repos/{repo}/pulls/{number}/files?per_page=100")
+              if not any(entry.get("filename") == "qcom-next.yaml" for entry in files):
+                  continue
+
+              head = pull.get("head", {})
+              head_repo = (head.get("repo") or {}).get("full_name")
+              if head_repo == repo and head.get("ref") == pr_branch:
+                  print(f"reusing open PR #{number} for {pr_branch}")
+                  continue
+              blocking.append(f"#{number}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              if blocking:
+                  output.write("proceed=false\n")
+                  output.write(f"blocked_by={', '.join(blocking)}\n")
+              else:
+                  output.write("proceed=true\n")
+          if blocking:
+              print(
+                  "::notice title=qcom-next baseline::skipping update because "
+                  f"{', '.join(blocking)} already modifies qcom-next.yaml"
+              )
+          PY
+
+      - name: Update baseline in qcom-next.yaml
+        id: update
+        if: steps.guard.outputs.proceed == 'true'
+        working-directory: kernel-config
+        env:
+          BASELINE_TAG: ${{ steps.resolve.outputs.baseline_tag }}
+          BASELINE_SHA: ${{ steps.resolve.outputs.baseline_sha }}
+          PR_BRANCH: ${{ steps.resolve.outputs.pr_branch }}
+        run: |
+          set -euo pipefail
+
+          base_branch="$GITHUB_REF_NAME"
+          git checkout -B "$PR_BRANCH" "$GITHUB_SHA"
+
+          python3 <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+
+          def fail(message):
+              print(f"::error title=qcom-next baseline::{message}")
+              sys.exit(1)
+
+
+          def unquote(value):
+              value = value.strip()
+              if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                  return value[1:-1]
+              return value
+
+
+          path = Path("qcom-next.yaml")
+          tag = os.environ["BASELINE_TAG"]
+          sha = os.environ["BASELINE_SHA"]
+          lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+
+          out = []
+          in_baseline = False
+          tag_count = 0
+          sha_count = 0
+          for line in lines:
+              if line.startswith("baseline:"):
+                  in_baseline = True
+                  out.append(line)
+                  continue
+              if in_baseline and line.startswith("topics:"):
+                  in_baseline = False
+              if in_baseline and line.startswith("  tag:"):
+                  if unquote(line[len("  tag:"):]) == tag:
+                      out.append(line)
+                  else:
+                      out.append(f"  tag: {json.dumps(tag)}\n")
+                  tag_count += 1
+              elif in_baseline and line.startswith("  sha:"):
+                  if unquote(line[len("  sha:"):]).lower() == sha:
+                      out.append(line)
+                  else:
+                      out.append(f"  sha: {sha}\n")
+                  sha_count += 1
+              else:
+                  out.append(line)
+
+          if tag_count != 1 or sha_count != 1:
+              fail("baseline.tag or baseline.sha is missing from qcom-next.yaml")
+
+          path.write_text("".join(out), encoding="utf-8")
+          PY
+
+          if git diff --quiet -- qcom-next.yaml; then
+            echo "::notice title=qcom-next baseline::qcom-next.yaml already contains the requested baseline"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          changed_files="$(git diff --name-only)"
+          if [ "$changed_files" != "qcom-next.yaml" ]; then
+            echo "ERROR: baseline promotion changed unexpected files: $changed_files"
+            exit 1
+          fi
+          git diff --check
+
+          {
+            echo "changed=true"
+            echo "base_branch=$base_branch"
+            echo "pr_branch=$PR_BRANCH"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout kernel topics
+        if: steps.update.outputs.changed == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TOPICS_REPO }}
+          path: kernel-topics
+          fetch-depth: 0
+          fetch-tags: true
+          token: ${{ secrets.PAT || secrets.SPAT || github.token }}
+          persist-credentials: false
+
+      - name: Checkout automerge
+        if: steps.update.outputs.changed == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.AUTOMERGE_REPO }}
+          path: automerge
+          ref: ${{ env.AUTOMERGE_REF }}
+          fetch-depth: 0
+          token: ${{ secrets.PAT || secrets.SPAT || github.token }}
+          persist-credentials: false
+
+      - name: Validate baseline with automerge
+        id: automerge
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+
+          test -f "$GITHUB_WORKSPACE/kernel-config/qcom-next.conf"
+          git -C kernel-topics config user.name "github-actions"
+          git -C kernel-topics config user.email "github-actions@github.com"
+          rm -f kernel-topics/topic_SHA1 kernel-topics/topic_conflict
+
+          set +e
+          (
+            cd kernel-topics
+            unset CONFIG
+            "$GITHUB_WORKSPACE/automerge/ci-merge" \
+              --yaml-config "$GITHUB_WORKSPACE/kernel-config/qcom-next.yaml" \
+              -t head -i qcom-next \
+              -c "$RERERE_CACHE"
+          ) | tee "$RUNNER_TEMP/qcom-next-baseline-automerge.log"
+          merge_rc="${PIPESTATUS[0]}"
+          set -e
+
+          if [ "$merge_rc" -ne 0 ]; then
+            echo "::error title=qcom-next baseline::automerge failed (exit ${merge_rc}); no PR was created."
+            exit "$merge_rc"
+          fi
+
+      - name: Commit and push baseline branch
+        if: steps.update.outputs.changed == 'true'
+        working-directory: kernel-config
+        env:
+          BASELINE_TAG: ${{ steps.resolve.outputs.baseline_tag }}
+          BASELINE_SHA: ${{ steps.resolve.outputs.baseline_sha }}
+          PR_BRANCH: ${{ steps.update.outputs.pr_branch }}
+          PUSH_TOKEN: ${{ secrets.PAT || secrets.SPAT || github.token }}
+        run: |
+          set -euo pipefail
+
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "${GITHUB_ACTOR_ID}+${GITHUB_ACTOR}@users.noreply.github.com"
+          git add qcom-next.yaml
+          git commit \
+            -m "qcom-next: update baseline to ${BASELINE_TAG}" \
+            -m "Update baseline SHA to ${BASELINE_SHA}."
+
+          git remote set-url origin "https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push --force origin "HEAD:refs/heads/${PR_BRANCH}"
+
+      - name: Create or reuse baseline PR
+        if: steps.update.outputs.changed == 'true'
+        id: pr
+        env:
+          API_TOKEN: ${{ secrets.PAT || secrets.SPAT || github.token }}
+          BASE_BRANCH: ${{ steps.update.outputs.base_branch }}
+          PR_BRANCH: ${{ steps.update.outputs.pr_branch }}
+          BASELINE_TAG: ${{ steps.resolve.outputs.baseline_tag }}
+          BASELINE_SHA: ${{ steps.resolve.outputs.baseline_sha }}
+        run: |
+          set -euo pipefail
+
+          title="qcom-next: update baseline to ${BASELINE_TAG}"
+          body="$(printf 'Update only the qcom-next.yaml baseline.\n\n| Baseline tag | SHA |\n| --- | --- |\n| `%s` | `%s` |\n\nAutomerge validation passed before this PR was created.\n' "$BASELINE_TAG" "$BASELINE_SHA")"
+
+          existing_url="$(curl -sS -L \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${API_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:${PR_BRANCH}&base=${BASE_BRANCH}&state=open" \
+            | jq -r '.[0].html_url // empty')"
+          if [ -n "$existing_url" ]; then
+            echo "pr_url=$existing_url" >> "$GITHUB_OUTPUT"
+            echo "Existing PR: $existing_url"
+            exit 0
+          fi
+
+          payload="$(jq -n \
+            --arg title "$title" \
+            --arg head "$PR_BRANCH" \
+            --arg base "$BASE_BRANCH" \
+            --arg body "$body" \
+            '{title: $title, head: $head, base: $base, body: $body}')"
+          response="$(curl -sS -w '\n%{http_code}' -L \
+            -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${API_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/pulls" \
+            -d "$payload")"
+          http_code="$(printf '%s' "$response" | tail -n1)"
+          body_json="$(printf '%s' "$response" | sed '$d')"
+          if [ "$http_code" != "201" ]; then
+            echo "Failed to create PR (HTTP $http_code)" >&2
+            printf '%s\n' "$body_json" >&2
+            exit 1
+          fi
+
+          pr_url="$(printf '%s\n' "$body_json" | jq -r '.html_url')"
+          echo "pr_url=$pr_url" >> "$GITHUB_OUTPUT"
+          echo "Created PR: $pr_url"
+
+      - name: Summary
+        if: always()
+        env:
+          BASELINE_TAG: ${{ steps.resolve.outputs.baseline_tag }}
+          BASELINE_SHA: ${{ steps.resolve.outputs.baseline_sha }}
+          CHANGED: ${{ steps.update.outputs.changed }}
+          GUARD_PROCEED: ${{ steps.guard.outputs.proceed }}
+          BLOCKED_BY: ${{ steps.guard.outputs.blocked_by }}
+          MERGE_OUTCOME: ${{ steps.automerge.outcome }}
+          PR_OUTCOME: ${{ steps.pr.outcome }}
+          PR_URL: ${{ steps.pr.outputs.pr_url }}
+        run: |
+          set -uo pipefail
+          echo "### qcom-next baseline promotion" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$GUARD_PROCEED" = "false" ]; then
+            echo "Skipped: ${BLOCKED_BY} already modifies qcom-next.yaml." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$GUARD_PROCEED" = "true" ] && [ "$CHANGED" = "false" ]; then
+            echo "No baseline update was needed." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$CHANGED" = "true" ]; then
+            echo "| Baseline tag | SHA |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| --- | --- |" >> "$GITHUB_STEP_SUMMARY"
+            printf '| `%s` | `%s` |\n' "$BASELINE_TAG" "$BASELINE_SHA" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$MERGE_OUTCOME" != "success" ]; then
+              echo "" >> "$GITHUB_STEP_SUMMARY"
+              echo "Automerge did not pass; no PR was created." >> "$GITHUB_STEP_SUMMARY"
+            elif [ -n "${PR_URL:-}" ]; then
+              echo "" >> "$GITHUB_STEP_SUMMARY"
+              echo "PR: ${PR_URL}" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "" >> "$GITHUB_STEP_SUMMARY"
+              echo "Automerge passed, but no PR was created (PR step: ${PR_OUTCOME:-not run})." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          else
+            echo "Promotion did not complete; see the failed step above." >> "$GITHUB_STEP_SUMMARY"
+          fi
