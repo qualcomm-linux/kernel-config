@@ -192,7 +192,7 @@
     "flash_type": "qdl",
     "storage": "ufs",
     "hypervisor": "gunyah",
-    "build_types": ["kbdev"],
+    "build_types": ["kbdev", "yocto"],
     "branches": ["qcom-next-staging"]
   },
   "eliza-cqs-evk": {
