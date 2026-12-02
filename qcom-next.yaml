@@ -1,7 +1,7 @@
 baseline:
   repo: "https://github.com/qualcomm-linux/kernel.git"
-  tag: v7.4-rc4
-  sha: b6a9fa34ce4187cb69d3c588a4bbffc31ce5db8f
+  tag: "v7.4-rc5"
+  sha: fe6ff8d5d675c01793b9f051d16055dd4aa75244
 
 topics:
   - name: tech/bsp/clk
@@ -71,7 +71,7 @@ topics:
   - name: tech/mm/fastrpc
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mm/fastrpc
-    sha: 3306d40fbb6bd6c23015902bcf390635772fa77c
+    sha: 1f1a54e30264175d58bb121c9eeba8b1a31f79dc
   - name: tech/mm/phy
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mm/phy
