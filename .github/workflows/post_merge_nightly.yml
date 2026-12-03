@@ -12,6 +12,10 @@ on:
         type: string
         default: tag
         required: true
+      kernel_sha:
+        description: Kernel commit SHA to build (optional; uses qcom-6.18.y HEAD if omitted)
+        type: string
+        required: false
       meta_qcom_pr:
         description: List of meta-qcom PR's
         type: string
@@ -24,15 +28,25 @@ jobs:
     outputs:
       sha: ${{ steps.top_sha.outputs.sha }}
     steps:
-      - name: Get latest commit SHA from kernel repo (branch)
+      - name: Resolve requested kernel SHA or branch HEAD
         id: top_sha
         env:
           KERNEL_REPO: https://github.com/qualcomm-linux/kernel.git
           KERNEL_BRANCH: qcom-6.18.y
+          REQUESTED_KERNEL_SHA: ${{ inputs.kernel_sha }}
         run: |
-          sha=$(git ls-remote "$KERNEL_REPO" "refs/heads/$KERNEL_BRANCH" | awk '{print $1}')
+          if [[ -n "$REQUESTED_KERNEL_SHA" ]]; then
+            if ! [[ "$REQUESTED_KERNEL_SHA" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+              echo "::error title=Invalid kernel SHA::Provide a 7-40 character hexadecimal commit SHA."
+              exit 1
+            fi
+            sha="$REQUESTED_KERNEL_SHA"
+            echo "Using requested kernel SHA: $sha"
+          else
+            sha=$(git ls-remote "$KERNEL_REPO" "refs/heads/$KERNEL_BRANCH" | awk '{print $1}')
+            echo "No kernel SHA provided; using $KERNEL_BRANCH HEAD: $sha"
+          fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "Top commit: $sha"
 
   post_merge_yocto:
     needs: fetch_head_sha
