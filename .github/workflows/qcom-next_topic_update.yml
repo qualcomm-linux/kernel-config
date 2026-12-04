@@ -43,6 +43,9 @@ env:
   KERNEL_REPO: qualcomm-linux/kernel
   TOPICS_REPO: qualcomm-linux/kernel-topics
   AUTOMERGE_REPO: sgaud-quic/automerge
+  # Candidate commits are assembled in the production kernel repository for
+  # this rehearsal, so keep their temporary refs separate from live candidates.
+  CANDIDATE_REF_PREFIX: qcom-next-candidate-stg-test
   S3_BUCKET: qli-prd-kernel-gh-artifacts
   # Browsable mirror of the artifact bucket.
   ARTIFACT_BASE_URL: https://qli-prod-artifacts.qualcomm.com
@@ -398,9 +401,9 @@ jobs:
           fi
 
           if [ -n "$PR" ]; then
-            ref="qcom-next-candidate-${PR}"
+            ref="${CANDIDATE_REF_PREFIX}-${PR}"
           else
-            ref="qcom-next-candidate-batch-${{ github.run_id }}"
+            ref="${CANDIDATE_REF_PREFIX}-batch-${{ github.run_id }}"
           fi
 
           cd kernel-topics
@@ -530,6 +533,8 @@ jobs:
     if: always()
     needs: [candidate, premerge, yocto]
     runs-on: ubuntu-latest
+    outputs:
+      tests_failed: ${{ steps.outcome.outputs.tests_failed }}
     steps:
       - name: Checkout kernel-config
         uses: actions/checkout@v4
@@ -741,13 +746,93 @@ jobs:
               }
             }
 
-      - name: Fail qcom-next test results
-        if: always() && (steps.kbdev_multimedia.outputs.failed == '1' || steps.yocto_multimedia.outputs.failed == '1' || steps.yocto_proprietary.outputs.failed == '1' || needs.candidate.result != 'success' || needs.premerge.result != 'success' || needs.yocto.result != 'success')
-        run: exit 1
+      # Keep an unexpected LAVA result separate from a candidate, build, or
+      # test-infrastructure failure. Only a fully built candidate with failed
+      # test results may be explicitly approved for publication.
+      - name: Record unexpected test failures
+        id: outcome
+        if: always()
+        env:
+          KBDEV_FAILED: ${{ steps.kbdev_multimedia.outputs.failed }}
+          YOCTO_MULTIMEDIA_FAILED: ${{ steps.yocto_multimedia.outputs.failed }}
+          YOCTO_PROPRIETARY_FAILED: ${{ steps.yocto_proprietary.outputs.failed }}
+        run: |
+          set -euo pipefail
+          tests_failed=0
+          for result in "$KBDEV_FAILED" "$YOCTO_MULTIMEDIA_FAILED" "$YOCTO_PROPRIETARY_FAILED"; do
+            if [ "$result" = "1" ]; then
+              tests_failed=1
+            fi
+          done
+          echo "tests_failed=$tests_failed" >> "$GITHUB_OUTPUT"
+
+          if [ "$tests_failed" = "1" ]; then
+            echo "::warning title=qcom-next::Unexpected test failures require approval before publishing this candidate."
+            {
+              echo ""
+              echo "#### Publish approval required"
+              echo "Unexpected LAVA test failures were found. An authorized reviewer must approve the protected environment before this candidate can be published."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Fail non-overridable candidate errors
+        if: always() && (needs.candidate.result != 'success' || needs.premerge.result != 'success' || needs.yocto.result != 'success')
+        run: |
+          echo "::error title=qcom-next::The candidate, build, or test infrastructure failed. This candidate cannot be approved for publication."
+          exit 1
+
+  failed_test_approval:
+    name: Approve failed tests for publish
+    # Required reviewers are configured on this protected environment in the
+    # staging kernel-config repository. Without that protection rule, GitHub
+    # will not show an approval button and this job would run immediately.
+    if: >-
+      always()
+      && needs.candidate.result == 'success'
+      && needs.premerge.result == 'success'
+      && needs.yocto.result == 'success'
+      && needs.test-results.result == 'success'
+      && needs.test-results.outputs.tests_failed == '1'
+    needs: [candidate, premerge, yocto, test-results]
+    runs-on: ubuntu-latest
+    environment:
+      name: qcom-next-approve-test
+      url: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Record approval
+        run: |
+          echo "### qcom-next failed-test approval" >> "$GITHUB_STEP_SUMMARY"
+          echo "Unexpected test failures were approved for publication." >> "$GITHUB_STEP_SUMMARY"
+
+  failed_test_rejection:
+    name: Fail unapproved failed tests
+    if: >-
+      always()
+      && needs.candidate.result == 'success'
+      && needs.premerge.result == 'success'
+      && needs.yocto.result == 'success'
+      && needs.test-results.result == 'success'
+      && needs.test-results.outputs.tests_failed == '1'
+      && needs.failed_test_approval.result != 'success'
+    needs: [candidate, premerge, yocto, test-results, failed_test_approval]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail without approval
+        run: |
+          echo "::error title=qcom-next::Unexpected test failures were not approved for publication."
+          exit 1
 
   publish:
     name: Publish qcom-next
-    needs: test-results
+    if: >-
+      always()
+      && needs.candidate.result == 'success'
+      && needs.premerge.result == 'success'
+      && needs.yocto.result == 'success'
+      && needs.test-results.result == 'success'
+      && (needs.test-results.outputs.tests_failed != '1'
+          || needs.failed_test_approval.result == 'success')
+    needs: [candidate, premerge, yocto, test-results, failed_test_approval]
     uses: ./.github/workflows/qcom-next_publish.yml
     secrets: inherit
     with:

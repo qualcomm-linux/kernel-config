@@ -25,14 +25,17 @@ concurrency:
 
 env:
   S3_BUCKET: qli-prd-kernel-gh-artifacts
-  PUBLISH_REPO: qualcomm-linux/kernel
+  # This branch is a staging approval-gate rehearsal. The candidate may be
+  # assembled from production refs, but publishing must never update production
+  # qcom-next while the gate is under test.
+  PUBLISH_REPO: qualcomm-linux-stg/kernel
 
 jobs:
   publish:
     name: Publish qcom-next to staging
     runs-on:
-      group: GHA-Kernel-SelfHosted-RG
-      labels: [self-hosted, kernel-prd-u2404-x64-large-od-ephem]
+      group: GHA-Kernel-Stg-SelfHosted-RG
+      labels: [self-hosted, kernel-stg-u2404-x64-large-od-ephem]
     env:
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
