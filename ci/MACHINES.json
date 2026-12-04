@@ -25,7 +25,7 @@
     "storage": "ufs",
     "hypervisor": "gunyah",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging", "qcom-6.18.y"]
+    "branches": ["qcom-6.18.y"]
   },
   "qcs8300-ride": {
     "machine": "qcs8300-ride",
@@ -39,7 +39,7 @@
     "storage": "ufs",
     "hypervisor": "gunyah",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging", "qcom-6.18.y"]
+    "branches": ["qcom-6.18.y"]
   },
   "sm8750-mtp": {
     "machine": "sm8750-mtp",
@@ -53,7 +53,7 @@
     "storage": "ufs",
     "hypervisor": "gunyah",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging"]
+    "branches": []
   },
   "lemans-evk": {
     "machine": "lemans-evk",
@@ -67,7 +67,7 @@
     "storage": "ufs",
     "hypervisor": "kvm",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging", "qcom-6.18.y"]
+    "branches": ["qcom-6.18.y"]
   },
   "monaco-evk": {
     "machine": "monaco-evk",
@@ -81,7 +81,7 @@
     "storage": "ufs",
     "hypervisor": "kvm",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging", "qcom-6.18.y"]
+    "branches": ["qcom-6.18.y"]
   },
   "qcs615-adp-air": {
     "machine": "qcs615-ride",
@@ -95,7 +95,7 @@
     "storage": "ufs",
     "hypervisor": "gunyah",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging", "qcom-6.18.y"]
+    "branches": ["qcom-6.18.y"]
   },
   "kaanapali-mtp": {
     "machine": "kaanapali-mtp",
@@ -109,7 +109,7 @@
     "storage": "ufs",
     "hypervisor": "gunyah",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging"]
+    "branches": []
   },
   "hamoa-iot-evk": {
     "machine": "hamoa-iot-evk",
@@ -123,7 +123,7 @@
     "storage": "spinor",
     "hypervisor": "gunyah",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging", "qcom-6.18.y"]
+    "branches": ["qcom-6.18.y"]
   },
   "glymur-crd": {
     "machine": "glymur-crd",
@@ -137,7 +137,7 @@
     "storage": "spinor",
     "hypervisor": "gunyah",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging", "qcom-7.3"]
+    "branches": ["qcom-7.3"]
   },
   "qrb2210-rb1": {
     "machine": "qrb2210-rb1",
@@ -165,7 +165,7 @@
     "storage": "spinor",
     "hypervisor": "gunyah",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging", "qcom-6.18.y"]
+    "branches": ["qcom-6.18.y"]
   },
   "shikra-evk": {
     "machine": "shikra-iqs-evk",
@@ -179,7 +179,7 @@
     "storage": "ufs",
     "hypervisor": "gunyah",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging", "qcom-6.18.y"]
+    "branches": ["qcom-6.18.y"]
   },
   "hawi-mtp": {
     "machine": "hawi-mtp",
@@ -193,7 +193,7 @@
     "storage": "ufs",
     "hypervisor": "gunyah",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging"]
+    "branches": []
   },
   "eliza-cqs-evk": {
     "machine": "eliza-cqs-evk-emmc",
@@ -207,7 +207,7 @@
     "storage": "emmc",
     "hypervisor": "gunyah",
     "build_types": ["kbdev"],
-    "branches": ["qcom-next-staging"]
+    "branches": []
   },
   "mahua-crd": {
     "machine": "mahua-crd",
@@ -221,7 +221,7 @@
     "storage": "spinor",
     "hypervisor": "gunyah",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging"]
+    "branches": []
   },
   "nord-rrd": {
     "machine": "nord-rrd",
@@ -235,6 +235,6 @@
     "storage": "spinor",
     "hypervisor": "gunyah",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging", "qcom-7.3-es"]
+    "branches": ["qcom-7.3-es"]
   }
 }
