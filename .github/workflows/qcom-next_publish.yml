@@ -34,8 +34,8 @@ jobs:
   publish:
     name: Publish qcom-next to staging
     runs-on:
-      group: GHA-Kernel-Stg-SelfHosted-RG
-      labels: [self-hosted, kernel-stg-u2404-x64-large-od-ephem]
+      group: GHA-Kernel-SelfHosted-RG
+      labels: [self-hosted, kernel-prd-u2404-x64-large-od-ephem]
     env:
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
