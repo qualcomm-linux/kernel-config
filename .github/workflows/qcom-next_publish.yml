@@ -29,6 +29,8 @@ env:
   # assembled from production refs, but publishing must never update production
   # qcom-next while the gate is under test.
   PUBLISH_REPO: qualcomm-linux-stg/kernel
+  # Keep staging config PRs unmerged during this approval-gate rehearsal.
+  MERGE_KERNEL_CONFIG_PRS: "false"
 
 jobs:
   publish:
@@ -90,6 +92,11 @@ jobs:
             git merge --no-ff --no-edit "pr-${pr}"
           done
 
+      # Staging rehearsal only: do not merge the kernel-config PRs. Keeping the
+      # implementation below makes the production ordering explicit, but the
+      # staging qcom-next ref is intentionally transiently ahead of its pins.
+      # Do not carry this exception into the production publish workflow.
+      #
       # Merged before publishing, deliberately. qcom-next.yaml is what the next
       # candidate is built from, so the only unrepresentable state is qcom-next
       # carrying topics that the merged pins do not describe: the next candidate
@@ -102,6 +109,7 @@ jobs:
       # merged. That is still consistent, so merged PRs are never reverted; only
       # the unmerged ones are requeued below.
       - name: Merge recorded kernel-config PRs
+        if: env.MERGE_KERNEL_CONFIG_PRS == 'true'
         id: merge_prs
         env:
           GH_TOKEN: ${{ secrets.PAT || secrets.SPAT || github.token }}
