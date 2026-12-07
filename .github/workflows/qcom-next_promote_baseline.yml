@@ -9,6 +9,11 @@ on:
         description: Baseline tag to promote, for example v7.4-rc5
         type: string
         required: true
+      continue_with_open_pr:
+        description: Continue when another open PR modifies qcom-next.yaml
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -143,6 +148,7 @@ jobs:
         env:
           API_TOKEN: ${{ secrets.PAT || secrets.SPAT || github.token }}
           PR_BRANCH: ${{ steps.resolve.outputs.pr_branch }}
+          CONTINUE_WITH_OPEN_PR: ${{ inputs.continue_with_open_pr }}
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF_TYPE:-}" != "branch" ]; then
@@ -180,6 +186,9 @@ jobs:
           repo = os.environ["GITHUB_REPOSITORY"]
           base_branch = os.environ["BASE_BRANCH"]
           pr_branch = os.environ["PR_BRANCH"]
+          continue_with_open_pr = (
+              os.environ.get("CONTINUE_WITH_OPEN_PR", "").lower() == "true"
+          )
           pulls = api(
               f"/repos/{repo}/pulls?state=open&base="
               f"{urllib.parse.quote(base_branch, safe='')}&per_page=100"
@@ -200,16 +209,21 @@ jobs:
               blocking.append(f"#{number}")
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"proceed={'true' if not blocking or continue_with_open_pr else 'false'}\n")
+              output.write(f"bypassed={'true' if blocking and continue_with_open_pr else 'false'}\n")
               if blocking:
-                  output.write("proceed=false\n")
                   output.write(f"blocked_by={', '.join(blocking)}\n")
-              else:
-                  output.write("proceed=true\n")
           if blocking:
-              print(
-                  "::notice title=qcom-next baseline::skipping update because "
-                  f"{', '.join(blocking)} already modifies qcom-next.yaml"
-              )
+              if continue_with_open_pr:
+                  print(
+                      "::warning title=qcom-next baseline::continuing despite "
+                      f"{', '.join(blocking)} already modifying qcom-next.yaml"
+                  )
+              else:
+                  print(
+                      "::notice title=qcom-next baseline::skipping update because "
+                      f"{', '.join(blocking)} already modifies qcom-next.yaml"
+                  )
           PY
 
       - name: Update baseline in qcom-next.yaml
@@ -432,6 +446,7 @@ jobs:
           CHANGED: ${{ steps.update.outputs.changed }}
           GUARD_PROCEED: ${{ steps.guard.outputs.proceed }}
           BLOCKED_BY: ${{ steps.guard.outputs.blocked_by }}
+          GUARD_BYPASSED: ${{ steps.guard.outputs.bypassed }}
           MERGE_OUTCOME: ${{ steps.automerge.outcome }}
           PR_OUTCOME: ${{ steps.pr.outcome }}
           PR_URL: ${{ steps.pr.outputs.pr_url }}
@@ -439,6 +454,10 @@ jobs:
           set -uo pipefail
           echo "### qcom-next baseline promotion" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$GUARD_BYPASSED" = "true" ]; then
+            echo "Override enabled: continuing despite ${BLOCKED_BY} already modifying qcom-next.yaml." >> "$GITHUB_STEP_SUMMARY"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+          fi
           if [ "$GUARD_PROCEED" = "false" ]; then
             echo "Skipped: ${BLOCKED_BY} already modifies qcom-next.yaml." >> "$GITHUB_STEP_SUMMARY"
           elif [ "$GUARD_PROCEED" = "true" ] && [ "$CHANGED" = "false" ]; then
