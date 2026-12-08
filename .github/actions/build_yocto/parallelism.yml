@@ -1,0 +1,9 @@
+# Keep this aligned with meta-qcom CI's memory-safe scheduling policy.
+header:
+  version: 14
+
+local_conf_header:
+  parallelism: |
+    BB_PRESSURE_MAX_MEMORY = "15000"
+    PARALLEL_MAKE = "-j 4"
+    do_compile[number_threads] = "8"
