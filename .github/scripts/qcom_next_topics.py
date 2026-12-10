@@ -8,6 +8,10 @@ Subcommands:
       qcom-next.yaml revisions, one per line. Used to work out which topics a
       given kernel-config PR promotes.
 
+  promotion-table BEFORE AFTER
+      Print a Markdown table of changed baseline and topic branch pins from
+      two qcom-next/topics.yaml manifests. Used by kernel tag promotions.
+
   blame --prs PRS_JSON [--conflicts TOPIC_CONFLICT] [--merge-log MERGE_LOG]
       Map the topics that automerge reported as conflicting back to the PRs
       that promoted them. Emits JSON on stdout:
@@ -51,22 +55,33 @@ def load_yaml(path: str):
         return yaml.safe_load(handle)
 
 
-def topics_of(path: str) -> dict[str, dict[str, str]]:
+def manifest_of(path: str) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
     data = load_yaml(path)
     if not isinstance(data, dict):
-        return {}
-    result = {}
+        return {}, {}
+
+    baseline_data = data.get("baseline")
+    baseline = {
+        "tag": str(baseline_data.get("tag") or ""),
+        "sha": str(baseline_data.get("sha") or ""),
+    } if isinstance(baseline_data, dict) else {}
+
+    topics = {}
     for item in data.get("topics") or []:
         if not isinstance(item, dict):
             continue
         branch = item.get("branch") or item.get("name")
         if not branch:
             continue
-        result[str(branch)] = {
-            "sha": str(item.get("sha", "")),
-            "tag": str(item.get("tag", "")),
+        topics[str(branch)] = {
+            "sha": str(item.get("sha") or ""),
+            "tag": str(item.get("tag") or ""),
         }
-    return result
+    return baseline, topics
+
+
+def topics_of(path: str) -> dict[str, dict[str, str]]:
+    return manifest_of(path)[1]
 
 
 def cmd_diff(args) -> int:
@@ -81,6 +96,39 @@ def cmd_diff(args) -> int:
 
     for branch in sorted(changed):
         print(branch)
+    return 0
+
+
+def markdown_revision(entry: dict[str, str]) -> str:
+    tag = entry.get("tag", "")
+    sha = entry.get("sha", "")
+    values = [tag] if tag else []
+    if sha:
+        values.append(f"`{sha}`")
+    return " ".join(values) or "-"
+
+
+def cmd_promotion_table(args) -> int:
+    before_baseline, before_topics = manifest_of(args.before)
+    after_baseline, after_topics = manifest_of(args.after)
+
+    rows = []
+    if before_baseline != after_baseline:
+        rows.append(("Baseline", markdown_revision(before_baseline), markdown_revision(after_baseline)))
+
+    for branch in sorted(set(before_topics) | set(after_topics)):
+        before = before_topics.get(branch, {})
+        after = after_topics.get(branch, {})
+        if before != after:
+            rows.append((f"`{branch}`", markdown_revision(before), markdown_revision(after)))
+
+    print("| Baseline / topic branch | Old | New |")
+    print("| --- | --- | --- |")
+    if rows:
+        for row in rows:
+            print("| " + " | ".join(row) + " |")
+    else:
+        print("| No manifest changes | - | - |")
     return 0
 
 
@@ -167,6 +215,14 @@ def main() -> int:
     diff.add_argument("before")
     diff.add_argument("after")
     diff.set_defaults(func=cmd_diff)
+
+    promotion_table = sub.add_parser(
+        "promotion-table",
+        help="Markdown table of changed qcom-next/topics.yaml pins",
+    )
+    promotion_table.add_argument("before")
+    promotion_table.add_argument("after")
+    promotion_table.set_defaults(func=cmd_promotion_table)
 
     blame = sub.add_parser("blame", help="map conflicting topics back to PRs")
     blame.add_argument("--prs", required=True)
