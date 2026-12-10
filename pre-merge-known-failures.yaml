@@ -293,6 +293,468 @@ branches:
         result: skip
   qcom-next:
     failures:
+      - target: yocto-glymur-crd-multimedia
+        name: Ethernet_Basic_Validation
+        result: skip
+      - target: yocto-glymur-crd-multimedia
+        name: UFS_Validation
+        result: skip
+      - target: yocto-glymur-crd-multimedia
+        name: gpdsp_remoteproc
+        result: skip
+      - target: yocto-glymur-crd-multimedia
+        name: qcrypto
+        result: fail
+      - target: yocto-glymur-crd-multimedia
+        name: remoteproc
+        result: fail
+      - target: yocto-glymur-crd-multimedia
+        name: AudioPlayback_config1
+        result: fail
+      - target: yocto-glymur-crd-multimedia
+        name: AudioPlayback_config2
+        result: fail
+      - target: yocto-glymur-crd-multimedia
+        name: AudioPlayback_config3
+        result: fail
+      - target: yocto-glymur-crd-multimedia
+        name: AudioPlayback_config4
+        result: fail
+      - target: yocto-glymur-crd-multimedia
+        name: AudioPlayback_config5
+        result: fail
+      - target: yocto-glymur-crd-multimedia
+        name: AudioPlayback_config6
+        result: fail
+      - target: yocto-glymur-crd-multimedia
+        name: AudioPlayback_config7
+        result: fail
+      - target: yocto-glymur-crd-multimedia
+        name: AudioPlayback_config8
+        result: fail
+      - target: yocto-glymur-crd-multimedia
+        name: AudioPlayback_config9
+        result: fail
+      - target: yocto-glymur-crd-multimedia
+        name: AudioPlayback_config10
+        result: fail
+      - target: yocto-glymur-crd-multimedia
+        name: DSP_AudioPD
+        result: skip
+      - target: yocto-glymur-crd-multimedia
+        name: EFI_Variable_Validation
+        result: fail
+      - target: yocto-hamoa-iot-evk-multimedia
+        name: qcrypto
+        result: fail
+      - target: yocto-hamoa-iot-evk-multimedia
+        name: Ethernet_Basic_Validation
+        result: skip
+      - target: yocto-hamoa-iot-evk-multimedia
+        name: Buses
+        result: fail
+      - target: yocto-hamoa-iot-evk-multimedia
+        name: gpdsp_remoteproc
+        result: skip
+      - target: yocto-hamoa-iot-evk-multimedia
+        name: rngtest
+        result: fail
+      - target: yocto-kaanapali-mtp-multimedia
+        name: BT_FW_KMD_Service
+        result: fail
+      - target: yocto-kaanapali-mtp-multimedia
+        name: BT_ON_OFF
+        result: fail
+      - target: yocto-kaanapali-mtp-multimedia
+        name: BT_SCAN
+        result: fail
+      - target: yocto-kaanapali-mtp-multimedia
+        name: Ethernet_Basic_Validation
+        result: skip
+      - target: yocto-kaanapali-mtp-multimedia
+        name: WiFi_Firmware_Driver
+        result: skip
+      - target: yocto-kaanapali-mtp-multimedia
+        name: WiFi_OnOff
+        result: skip
+      - target: yocto-kaanapali-mtp-multimedia
+        name: Buses
+        result: fail
+      - target: yocto-kaanapali-mtp-multimedia
+        name: USBHost
+        result: skip
+      - target: yocto-kaanapali-mtp-multimedia
+        name: gpdsp_remoteproc
+        result: skip
+      - target: yocto-kaanapali-mtp-multimedia
+        name: qcrypto
+        result: fail
+      - target: yocto-kaanapali-mtp-multimedia
+        name: remoteproc
+        result: fail
+      - target: yocto-kaanapali-mtp-multimedia
+        name: rngtest
+        result: fail
+      - target: yocto-kaanapali-mtp-multimedia
+        name: wpss_remoteproc
+        result: skip
+      - target: yocto-kaanapali-mtp-multimedia
+        name: DSP_AudioPD
+        result: skip
+      - target: yocto-kaanapali-mtp-multimedia
+        name: Audio_Playback
+        result: fail
+      - target: yocto-lemans-evk-multimedia
+        name: Buses
+        result: fail
+      - target: yocto-lemans-evk-multimedia
+        name: qcrypto
+        result: fail
+      - target: yocto-monaco-evk-multimedia
+        name: Ethernet_Basic_Validation
+        result: skip
+      - target: yocto-monaco-evk-multimedia
+        name: Buses
+        result: fail
+      - target: yocto-monaco-evk-multimedia
+        name: qcrypto
+        result: fail
+      - target: yocto-monaco-evk-multimedia
+        name: EFI_Variable_Validation
+        result: fail
+      - target: yocto-purwa-iot-evk-multimedia
+        name: Ethernet_Basic_Validation
+        result: skip
+      - target: yocto-purwa-iot-evk-multimedia
+        name: Buses
+        result: fail
+      - target: yocto-purwa-iot-evk-multimedia
+        name: gpdsp_remoteproc
+        result: skip
+      - target: yocto-purwa-iot-evk-multimedia
+        name: qcrypto
+        result: fail
+      - target: yocto-purwa-iot-evk-multimedia
+        name: rngtest
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: Ethernet_Basic_Validation
+        result: skip
+      - target: yocto-qcs615-ride-multimedia
+        name: gpdsp_remoteproc
+        result: skip
+      - target: yocto-qcs615-ride-multimedia
+        name: qcrypto
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: rngtest
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: AudioPlayback_config1
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: AudioPlayback_config2
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: AudioPlayback_config3
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: AudioPlayback_config4
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: AudioPlayback_config5
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: AudioPlayback_config6
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: AudioPlayback_config7
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: AudioPlayback_config8
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: AudioPlayback_config9
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: AudioPlayback_config10
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: AudioRecord_config1
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: AudioRecord_config2
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: AudioRecord_config3
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: AudioRecord_config7
+        result: fail
+      - target: yocto-qcs615-ride-multimedia
+        name: AudioRecord_config8
+        result: fail
+      - target: yocto-qcs6490-rb3gen2-multimedia
+        name: Ethernet_Basic_Validation
+        result: skip
+      - target: yocto-qcs6490-rb3gen2-multimedia
+        name: Buses
+        result: fail
+      - target: yocto-qcs6490-rb3gen2-multimedia
+        name: USBHost
+        result: skip
+      - target: yocto-qcs6490-rb3gen2-multimedia
+        name: gpdsp_remoteproc
+        result: skip
+      - target: yocto-qcs6490-rb3gen2-multimedia
+        name: qcrypto
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: Ethernet_Basic_Validation
+        result: skip
+      - target: yocto-qcs8300-ride-multimedia
+        name: qcrypto
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: rngtest
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: AudioPlayback_config1
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: AudioPlayback_config2
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: AudioPlayback_config3
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: AudioPlayback_config4
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: AudioPlayback_config5
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: AudioPlayback_config6
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: AudioPlayback_config7
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: AudioPlayback_config8
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: AudioPlayback_config9
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: AudioPlayback_config10
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: AudioRecord_config1
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: AudioRecord_config2
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: AudioRecord_config3
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: AudioRecord_config7
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: AudioRecord_config8
+        result: fail
+      - target: yocto-qcs8300-ride-multimedia
+        name: Weston_Runtime_Preflight
+        result: skip
+      - target: yocto-qcs8300-ride-multimedia
+        name: KMSCube
+        result: skip
+      - target: yocto-qcs8300-ride-multimedia
+        name: weston-simple-egl
+        result: skip
+      - target: yocto-qcs8300-ride-multimedia
+        name: weston-simple-shm
+        result: skip
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: Ethernet_Basic_Validation
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: qcrypto
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: rngtest
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: AudioPlayback_config1
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: AudioPlayback_config2
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: AudioPlayback_config3
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: AudioPlayback_config7
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: AudioPlayback_config4
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: AudioPlayback_config5
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: AudioPlayback_config6
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: AudioPlayback_config8
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: AudioPlayback_config9
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: AudioPlayback_config10
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: AudioRecord_config1
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: AudioRecord_config2
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: AudioRecord_config3
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: AudioRecord_config7
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: AudioRecord_config8
+        result: fail
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: Weston_Runtime_Preflight
+        result: skip
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: KMSCube
+        result: skip
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: weston-simple-egl
+        result: skip
+      - target: yocto-qcs9100-ride-r3-multimedia
+        name: weston-simple-shm
+        result: skip
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: core_auth
+        result: skip
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: WiFi_Firmware_Driver
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: WiFi_OnOff
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: Buses
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: PCIe
+        result: skip
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: UFS_Validation
+        result: skip
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: USBHost
+        result: skip
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: adsp_remoteproc
+        result: skip
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: gpdsp_remoteproc
+        result: skip
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: qcrypto
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: wpss_remoteproc
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: AudioPlayback_config1
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: AudioPlayback_config2
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: AudioPlayback_config3
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: AudioPlayback_config4
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: AudioPlayback_config6
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: AudioPlayback_config5
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: AudioPlayback_config7
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: AudioPlayback_config8
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: AudioPlayback_config9
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: AudioPlayback_config10
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: AudioRecord_config1
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: AudioRecord_config2
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: AudioRecord_config3
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: AudioRecord_config7
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: AudioRecord_config8
+        result: fail
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: DSP_AudioPD
+        result: skip
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: Weston_Runtime_Preflight
+        result: skip
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: KMSCube
+        result: skip
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: weston-simple-egl
+        result: skip
+      - target: yocto-shikra-iqs-evk-multimedia
+        name: weston-simple-shm
+        result: skip
+      - target: yocto-sm8750-mtp-multimedia
+        name: Ethernet_Basic_Validation
+        result: skip
+      - target: yocto-sm8750-mtp-multimedia
+        name: Buses
+        result: fail
+      - target: yocto-sm8750-mtp-multimedia
+        name: USBHost
+        result: skip
+      - target: yocto-sm8750-mtp-multimedia
+        name: gpdsp_remoteproc
+        result: skip
+      - target: yocto-sm8750-mtp-multimedia
+        name: qcrypto
+        result: fail
+      - target: yocto-sm8750-mtp-multimedia
+        name: rngtest
+        result: fail
+      - target: yocto-sm8750-mtp-multimedia
+        name: weston-simple-egl
+        result: fail
       - target: "*"
         name: Probe_Failure_Check
         result: fail
@@ -466,7 +928,46 @@ branches:
         result: skip
       - target: yocto-glymur-crd-proprietary
         name: qcrypto
+        result: fail
+      - target: yocto-glymur-crd-proprietary
+        name: remoteproc
+        result: fail
+      - target: yocto-glymur-crd-proprietary
+        name: AudioPlayback_config1
+        result: fail
+      - target: yocto-glymur-crd-proprietary
+        name: AudioPlayback_config2
+        result: fail
+      - target: yocto-glymur-crd-proprietary
+        name: AudioPlayback_config3
+        result: fail
+      - target: yocto-glymur-crd-proprietary
+        name: AudioPlayback_config4
+        result: fail
+      - target: yocto-glymur-crd-proprietary
+        name: AudioPlayback_config5
+        result: fail
+      - target: yocto-glymur-crd-proprietary
+        name: AudioPlayback_config6
+        result: fail
+      - target: yocto-glymur-crd-proprietary
+        name: AudioPlayback_config7
+        result: fail
+      - target: yocto-glymur-crd-proprietary
+        name: AudioPlayback_config8
+        result: fail
+      - target: yocto-glymur-crd-proprietary
+        name: AudioPlayback_config9
+        result: fail
+      - target: yocto-glymur-crd-proprietary
+        name: AudioPlayback_config10
+        result: fail
+      - target: yocto-glymur-crd-proprietary
+        name: DSP_AudioPD
         result: skip
+      - target: yocto-glymur-crd-proprietary
+        name: Audio_Playback
+        result: fail
       - target: yocto-glymur-crd-proprietary
         name: Audio_Record_Playback
         result: fail
@@ -496,7 +997,10 @@ branches:
         result: skip
       - target: yocto-hamoa-iot-evk-proprietary
         name: qcrypto
-        result: skip
+        result: fail
+      - target: yocto-hamoa-iot-evk-proprietary
+        name: rngtest
+        result: fail
       - target: yocto-hamoa-iot-evk-proprietary
         name: Video_Encode_Decode
         result: skip
@@ -520,7 +1024,13 @@ branches:
         result: skip
       - target: yocto-purwa-iot-evk-proprietary
         name: qcrypto
-        result: skip
+        result: fail
+      - target: yocto-purwa-iot-evk-proprietary
+        name: rngtest
+        result: fail
+      - target: yocto-purwa-iot-evk-proprietary
+        name: DSP_AudioPD
+        result: fail
       - target: yocto-purwa-iot-evk-proprietary
         name: Video_Encode_Decode
         result: skip
@@ -533,6 +1043,57 @@ branches:
       - target: yocto-kaanapali-mtp-proprietary
         name: BT_ON_OFF
         result: fail
+      - target: yocto-kaanapali-mtp-proprietary
+        name: BT_SCAN
+        result: fail
+      - target: yocto-kaanapali-mtp-proprietary
+        name: Ethernet_Basic_Validation
+        result: skip
+      - target: yocto-kaanapali-mtp-proprietary
+        name: WiFi_Firmware_Driver
+        result: skip
+      - target: yocto-kaanapali-mtp-proprietary
+        name: WiFi_OnOff
+        result: skip
+      - target: yocto-kaanapali-mtp-proprietary
+        name: Buses
+        result: fail
+      - target: yocto-kaanapali-mtp-proprietary
+        name: USBHost
+        result: skip
+      - target: yocto-kaanapali-mtp-proprietary
+        name: gpdsp_remoteproc
+        result: skip
+      - target: yocto-kaanapali-mtp-proprietary
+        name: qcrypto
+        result: fail
+      - target: yocto-kaanapali-mtp-proprietary
+        name: remoteproc
+        result: fail
+      - target: yocto-kaanapali-mtp-proprietary
+        name: rngtest
+        result: fail
+      - target: yocto-kaanapali-mtp-proprietary
+        name: wpss_remoteproc
+        result: skip
+      - target: yocto-kaanapali-mtp-proprietary
+        name: AudioRecord_config1
+        result: fail
+      - target: yocto-kaanapali-mtp-proprietary
+        name: AudioRecord_config2
+        result: fail
+      - target: yocto-kaanapali-mtp-proprietary
+        name: AudioRecord_config3
+        result: fail
+      - target: yocto-kaanapali-mtp-proprietary
+        name: AudioRecord_config7
+        result: fail
+      - target: yocto-kaanapali-mtp-proprietary
+        name: AudioRecord_config8
+        result: fail
+      - target: yocto-kaanapali-mtp-proprietary
+        name: DSP_AudioPD
+        result: skip
       - target: yocto-lemans-evk-proprietary
         name: Buses
         result: fail
@@ -541,7 +1102,7 @@ branches:
         result: skip
       - target: yocto-lemans-evk-proprietary
         name: qcrypto
-        result: skip
+        result: fail
       - target: yocto-lemans-evk-proprietary
         name: Video_Encode_Decode
         result: skip
@@ -549,6 +1110,9 @@ branches:
         name: Module_Reload_Validation
         result: fail
       - target: yocto-monaco-evk-proprietary
+        name: Ethernet_Basic_Validation
+        result: skip
+      - target: yocto-monaco-evk-proprietary
         name: Buses
         result: fail
       - target: yocto-monaco-evk-proprietary
@@ -559,7 +1123,7 @@ branches:
         result: skip
       - target: yocto-monaco-evk-proprietary
         name: qcrypto
-        result: skip
+        result: fail
       - target: yocto-qcs615-ride-proprietary
         name: Ethernet_Basic_Validation
         result: skip
@@ -574,13 +1138,67 @@ branches:
         result: skip
       - target: yocto-qcs615-ride-proprietary
         name: qcrypto
-        result: skip
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: rngtest
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: AudioPlayback_config1
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: AudioPlayback_config2
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: AudioPlayback_config3
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: AudioPlayback_config4
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: AudioPlayback_config5
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: AudioPlayback_config6
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: AudioPlayback_config7
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: AudioPlayback_config8
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: AudioPlayback_config9
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: AudioPlayback_config10
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: AudioRecord_config1
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: AudioRecord_config2
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: AudioRecord_config3
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: AudioRecord_config7
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: AudioRecord_config8
+        result: fail
+      - target: yocto-qcs615-ride-proprietary
+        name: Audio_Playback
+        result: fail
       - target: yocto-qcs615-ride-proprietary
         name: AudioPlayback
         result: skip
       - target: yocto-qcs6490-rb3gen2-proprietary
         name: Ethernet_Basic_Validation
         result: skip
+      - target: yocto-qcs6490-rb3gen2-proprietary
+        name: Buses
+        result: fail
       - target: yocto-qcs6490-rb3gen2-proprietary
         name: USBHost
         result: skip
@@ -592,7 +1210,7 @@ branches:
         result: skip
       - target: yocto-qcs6490-rb3gen2-proprietary
         name: qcrypto
-        result: skip
+        result: fail
       - target: yocto-qcs6490-rb3gen2-proprietary
         name: Video_Encode_Decode
         result: skip
@@ -625,6 +1243,69 @@ branches:
         result: skip
       - target: yocto-qcs9100-ride-r3-proprietary
         name: qcrypto
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: rngtest
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: AudioPlayback_config1
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: AudioPlayback_config2
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: AudioPlayback_config3
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: AudioPlayback_config4
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: AudioPlayback_config5
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: AudioPlayback_config6
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: AudioPlayback_config7
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: AudioPlayback_config8
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: AudioPlayback_config9
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: AudioPlayback_config10
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: AudioRecord_config1
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: AudioRecord_config2
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: AudioRecord_config3
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: AudioRecord_config7
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: AudioRecord_config8
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: Weston_Runtime_Preflight
+        result: skip
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: Audio_Playback
+        result: fail
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: KMSCube
+        result: skip
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: weston-simple-egl
+        result: skip
+      - target: yocto-qcs9100-ride-r3-proprietary
+        name: weston-simple-shm
         result: skip
       - target: yocto-qcs9100-ride-r3-proprietary
         name: AudioPlayback
@@ -639,8 +1320,11 @@ branches:
         name: BT_SCAN
         result: fail
       - target: yocto-shikra-iqs-evk-proprietary
+        name: WiFi_Firmware_Driver
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
         name: WiFi_OnOff
-        result: skip
+        result: fail
       - target: yocto-shikra-iqs-evk-proprietary
         name: Buses
         result: fail
@@ -649,7 +1333,7 @@ branches:
         result: fail
       - target: yocto-shikra-iqs-evk-proprietary
         name: PCIe
-        result: fail
+        result: skip
       - target: yocto-shikra-iqs-evk-proprietary
         name: UFS_Validation
         result: skip
@@ -667,6 +1351,75 @@ branches:
         result: skip
       - target: yocto-shikra-iqs-evk-proprietary
         name: qcrypto
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: wpss_remoteproc
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: AudioPlayback_config1
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: AudioPlayback_config2
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: AudioPlayback_config3
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: AudioPlayback_config4
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: AudioPlayback_config5
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: AudioPlayback_config6
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: AudioPlayback_config7
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: AudioPlayback_config8
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: AudioPlayback_config9
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: AudioPlayback_config10
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: AudioRecord_config1
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: AudioRecord_config2
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: AudioRecord_config3
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: AudioRecord_config7
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: AudioRecord_config8
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: DSP_AudioPD
+        result: skip
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: Weston_Runtime_Preflight
+        result: skip
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: core_auth
+        result: skip
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: Audio_Playback
+        result: fail
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: KMSCube
+        result: skip
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: weston-simple-egl
+        result: skip
+      - target: yocto-shikra-iqs-evk-proprietary
+        name: weston-simple-shm
         result: skip
       - target: yocto-shikra-iqs-evk-proprietary
         name: AudioPlayback
@@ -678,6 +1431,24 @@ branches:
         name: Ethernet_Basic_Validation
         result: skip
       - target: yocto-sm8750-mtp-proprietary
+        name: BT_FW_KMD_Service
+        result: fail
+      - target: yocto-sm8750-mtp-proprietary
+        name: BT_ON_OFF
+        result: fail
+      - target: yocto-sm8750-mtp-proprietary
+        name: BT_SCAN
+        result: fail
+      - target: yocto-sm8750-mtp-proprietary
+        name: WiFi_Firmware_Driver
+        result: skip
+      - target: yocto-sm8750-mtp-proprietary
+        name: WiFi_OnOff
+        result: skip
+      - target: yocto-sm8750-mtp-proprietary
+        name: Buses
+        result: fail
+      - target: yocto-sm8750-mtp-proprietary
         name: USBHost
         result: skip
       - target: yocto-sm8750-mtp-proprietary
@@ -688,6 +1459,12 @@ branches:
         result: skip
       - target: yocto-sm8750-mtp-proprietary
         name: qcrypto
+        result: fail
+      - target: yocto-sm8750-mtp-proprietary
+        name: rngtest
+        result: fail
+      - target: yocto-sm8750-mtp-proprietary
+        name: wpss_remoteproc
         result: skip
       - target: yocto-sm8750-mtp-proprietary
         name: Audio_Record_Playback
