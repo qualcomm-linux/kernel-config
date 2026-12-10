@@ -160,7 +160,7 @@
     "target": "purwa-iot-evk",
     "buildid": "",
     "firmwareid": "iq-x5121-evk",
-    "rootfs": "iq-x5121-evk",
+    "rootfs": "purwa-iot-evk",
     "flash_type": "qdl",
     "storage": "spinor",
     "hypervisor": "gunyah",
