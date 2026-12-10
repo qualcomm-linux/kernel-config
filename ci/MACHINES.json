@@ -121,7 +121,7 @@
     "rootfs": "iq-x7181-evk",
     "flash_type": "qdl",
     "storage": "spinor",
-    "hypervisor": "gunyah",
+    "hypervisor": "kvm",
     "build_types": ["kbdev", "yocto"],
     "branches": ["qcom-next-staging", "qcom-6.18.y"]
   },
@@ -163,7 +163,7 @@
     "rootfs": "purwa-iot-evk",
     "flash_type": "qdl",
     "storage": "spinor",
-    "hypervisor": "gunyah",
+    "hypervisor": "kvm",
     "build_types": ["kbdev", "yocto"],
     "branches": ["qcom-next-staging", "qcom-6.18.y"]
   },
@@ -177,7 +177,7 @@
     "rootfs": "shikra-evk",
     "flash_type": "qdl",
     "storage": "ufs",
-    "hypervisor": "gunyah",
+    "hypervisor": "kvm",
     "build_types": ["kbdev", "yocto"],
     "branches": ["qcom-next-staging", "qcom-6.18.y"]
   },
