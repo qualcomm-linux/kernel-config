@@ -305,7 +305,7 @@ jobs:
               echo "aws s3 cp --recursive s3://${S3_BUCKET}/${S3_LOCATION}/ ."
               echo '```'
               echo ""
-              echo "Per-file pre-signed links are in the \`presigned_urls.json\` run artifact, valid for 3 days."
+              echo "Per-file artifact links are in the \`artifact_urls.json\` run artifact."
               echo ""
               echo "</details>"
             else
