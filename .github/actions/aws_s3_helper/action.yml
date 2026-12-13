@@ -38,9 +38,9 @@ inputs:
     default: https://qli-prod-artifacts.qualcomm.com
 
 outputs:
-  presigned_url:
+  artifact_url:
     description: Direct artifact URL for the uploaded file
-    value: ${{ steps.sync-data.outputs.presigned_url }}
+    value: ${{ steps.sync-data.outputs.artifact_url }}
   s3_location:
     description: Upload location
     value: ${{ inputs.upload_subdir != '' && format('{0}/{1}', inputs.upload_location, inputs.upload_subdir) || inputs.upload_location }}
@@ -67,8 +67,7 @@ runs:
         case "${{ inputs.mode }}" in
           multi-upload)
             echo "Uploading files to S3 bucket..."
-            manifest="${{ github.workspace }}/presigned_urls.json"
-            # Keep the existing manifest name while storing direct artifact URLs.
+            manifest="${{ github.workspace }}/artifact_urls.json"
             echo '{}' > "$manifest"
             while IFS= read -r file; do
               if [ -f "$file" ]; then
@@ -95,7 +94,7 @@ runs:
             aws s3 cp "${{ inputs.local_file }}" "$s3_uri"
             echo "Uploaded ${{ inputs.local_file }} to $s3_uri"
             artifact_url=$(build_artifact_url "${UPLOAD_LOCATION%/}/$filename")
-            echo "presigned_url=${artifact_url}" >> "$GITHUB_OUTPUT"
+            echo "artifact_url=${artifact_url}" >> "$GITHUB_OUTPUT"
             echo "Artifact URL for ${{ inputs.local_file }}: $artifact_url"
             ;;
           download)
@@ -118,6 +117,6 @@ runs:
       if: ${{ inputs.mode == 'multi-upload' }}
       uses: actions/upload-artifact@v4
       with:
-        name: ${{ env.machine }}presigned_urls.json
-        path: ${{ github.workspace }}/presigned_urls.json
+        name: ${{ env.machine }}artifact_urls.json
+        path: ${{ github.workspace }}/artifact_urls.json
         retention-days: 3

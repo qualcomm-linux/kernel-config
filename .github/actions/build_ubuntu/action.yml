@@ -347,5 +347,5 @@ runs:
         echo "- Artifacts upload to AWS s3 location: **$status** $emoji" >> $GITHUB_STEP_SUMMARY
         echo "- Build logs upload to AWS s3 location: **$status** $emoji" >> $GITHUB_STEP_SUMMARY
         if [ $status == "Success" ]; then
-          echo "- Check github artifacts for presigned URLs JSON file containing link to the logs and artifacts." >> $GITHUB_STEP_SUMMARY
+          echo "- Check github artifacts for artifact URLs JSON file containing link to the logs and artifacts." >> $GITHUB_STEP_SUMMARY
         fi

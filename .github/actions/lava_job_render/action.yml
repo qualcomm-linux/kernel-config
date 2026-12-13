@@ -75,7 +75,7 @@ runs:
             }
             return null;
           }
-          const filePath = p.join(process.env.GITHUB_WORKSPACE, 'presigned_urls.json');
+          const filePath = p.join(process.env.GITHUB_WORKSPACE, 'artifact_urls.json');
           if (fs.existsSync(filePath)) {
             console.log("File exists");
           } else {
@@ -181,7 +181,7 @@ runs:
         patchlevel=$(echo "${{ inputs.kernel_version }}" | cut -d. -f2 | cut -d- -f1)
         extra=$(echo "${{ inputs.kernel_version }}" | grep -o '\-.*' || echo null)
         echo "Creating job definition"
-        metadata_url="${{ steps.upload_metadata.outputs.presigned_url }}"
+        metadata_url="${{ steps.upload_metadata.outputs.artifact_url }}"
 
         # Create the job definition using the processed URLs
         cd ../job_render
