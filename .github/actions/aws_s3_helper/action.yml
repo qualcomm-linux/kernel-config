@@ -40,7 +40,7 @@ inputs:
 outputs:
   artifact_url:
     description: Direct artifact URL for the uploaded file
-    value: ${{ steps.sync-data.outputs.artifact_url }}
+    value: ${{ steps.build-output.outputs.artifact_url }}
   s3_location:
     description: Upload location
     value: ${{ inputs.upload_subdir != '' && format('{0}/{1}', inputs.upload_location, inputs.upload_subdir) || inputs.upload_location }}
@@ -48,72 +48,95 @@ outputs:
 runs:
   using: "composite"
   steps:
-    - name: Sync Data
-      id: sync-data
+    # ── Stage files into a flat upload directory ──────────────────────
+    - name: Stage files for upload
+      id: stage
+      if: ${{ inputs.mode == 'multi-upload' || inputs.mode == 'single-upload' }}
       shell: bash
-      env:
-        UPLOAD_LOCATION: ${{ inputs.upload_subdir != '' && format('{0}/{1}', inputs.upload_location, inputs.upload_subdir) || inputs.upload_location }}
-        ARTIFACT_URL_BASE: ${{ inputs.artifact_url_base }}
       run: |
-        echo "::group::$(printf '__________ %-100s' 'Process' | tr ' ' _)"
-        build_artifact_url() {
-          local object_key="$1"
-          local encoded_object_key
-
-          encoded_object_key="$(python3 -c 'from urllib.parse import quote; import sys; print(quote(sys.argv[1], safe="/"))' "$object_key")"
-          printf '%s/%s/%s\n' "${ARTIFACT_URL_BASE%/}" "${{ inputs.s3_bucket }}" "$encoded_object_key"
-        }
+        staging="${{ runner.temp }}/s3-upload-staging"
+        rm -rf "$staging"
+        mkdir -p "$staging"
 
         case "${{ inputs.mode }}" in
           multi-upload)
-            echo "Uploading files to S3 bucket..."
-            manifest="${{ github.workspace }}/artifact_urls.json"
-            echo '{}' > "$manifest"
             while IFS= read -r file; do
               if [ -f "$file" ]; then
-                echo "Uploading $file..."
-                aws s3 cp "$file" s3://${{ inputs.s3_bucket }}/${{ env.UPLOAD_LOCATION }}/
-                echo "Uploaded $file to s3://${{ inputs.s3_bucket }}/${{ env.UPLOAD_LOCATION }}"
-                filename=$(basename "$file")
-                artifact_url=$(build_artifact_url "${UPLOAD_LOCATION%/}/$filename")
-                jq --arg file "$file" --arg url "$artifact_url" '. + {($file): $url}' "$manifest" > "${manifest}.tmp"
-                mv "${manifest}.tmp" "$manifest"
-                echo "Artifact URL for $file: $artifact_url"
+                cp -v "$file" "$staging/"
               else
                 echo "Warning: $file does not exist or is not a regular file."
               fi
             done < "${{ inputs.local_file }}"
             ;;
           single-upload)
-            echo "Uploading single file to S3 bucket..."
-            # The object key is the basename, so build the URL from that and
-            # not the local path: a relative path such as ../dir/file.json
-            # would otherwise produce a key containing ".." that does not exist.
-            filename="$(basename "${{ inputs.local_file }}")"
-            s3_uri="s3://${{ inputs.s3_bucket }}/${{ env.UPLOAD_LOCATION }}/${filename}"
-            aws s3 cp "${{ inputs.local_file }}" "$s3_uri"
-            echo "Uploaded ${{ inputs.local_file }} to $s3_uri"
-            artifact_url=$(build_artifact_url "${UPLOAD_LOCATION%/}/$filename")
-            echo "artifact_url=${artifact_url}" >> "$GITHUB_OUTPUT"
-            echo "Artifact URL for ${{ inputs.local_file }}: $artifact_url"
-            ;;
-          download)
-            #Download The required file from s3
-            echo "Downloading files from S3 bucket..."
-            location=${{ inputs.download_location }}
-            download_dir=$(realpath "$location")
-            echo "Downloading ${{ inputs.download_file }} at ==> ${download_dir}"
-            aws s3 cp s3://${{ inputs.s3_bucket }}/${{ inputs.download_file }} "$download_dir"
-            echo "Downloaded ${{ inputs.download_file }} to $download_dir"
-            ;;
-          *)
-            echo "Invalid mode. Use 'upload' or 'download'."
-            exit 1
+            cp -v "${{ inputs.local_file }}" "$staging/"
             ;;
         esac
-        echo "::endgroup::"
 
-    - name: Upload artifacts
+        echo "staging=$staging" >> "$GITHUB_OUTPUT"
+
+    # ── Upload via the shared qualcomm-linux upload action ───────────
+    - name: Upload to S3
+      id: upload
+      if: ${{ inputs.mode == 'multi-upload' || inputs.mode == 'single-upload' }}
+      uses: qualcomm-linux/upload-private-artifact-action@aws-v5
+      with:
+        path: ${{ steps.stage.outputs.staging }}
+        destination: ${{ inputs.upload_subdir != '' && format('{0}/{1}/', inputs.upload_location, inputs.upload_subdir) || format('{0}/', inputs.upload_location) }}
+        s3_bucket: ${{ inputs.s3_bucket }}
+        object_tag: retention=3d
+        build_type: buildType=CI
+        build_branch: branch=${{ github.base_ref || github.ref_name }}
+        fileserver_url: ${{ inputs.artifact_url_base }}
+
+    # ── Build outputs and manifest from the upload URL ───────────────
+    - name: Build outputs
+      id: build-output
+      if: ${{ inputs.mode == 'multi-upload' || inputs.mode == 'single-upload' }}
+      shell: bash
+      env:
+        BASE_URL: ${{ steps.upload.outputs.url }}
+      run: |
+        # Strip any trailing slash from the base URL
+        base_url="${BASE_URL%/}"
+
+        case "${{ inputs.mode }}" in
+          multi-upload)
+            manifest="${{ github.workspace }}/artifact_urls.json"
+            echo '{}' > "$manifest"
+            while IFS= read -r file; do
+              if [ -f "$file" ]; then
+                filename="$(basename "$file")"
+                artifact_url="${base_url}/${filename}"
+                jq --arg file "$file" --arg url "$artifact_url" \
+                  '. + {($file): $url}' "$manifest" > "${manifest}.tmp"
+                mv "${manifest}.tmp" "$manifest"
+                echo "Artifact URL for $file: $artifact_url"
+              fi
+            done < "${{ inputs.local_file }}"
+            ;;
+          single-upload)
+            filename="$(basename "${{ inputs.local_file }}")"
+            artifact_url="${base_url}/${filename}"
+            echo "artifact_url=${artifact_url}" >> "$GITHUB_OUTPUT"
+            echo "Artifact URL: $artifact_url"
+            ;;
+        esac
+
+    # ── Download (unchanged – the upload action is upload-only) ──────
+    - name: Download from S3
+      if: ${{ inputs.mode == 'download' }}
+      shell: bash
+      run: |
+        echo "Downloading files from S3 bucket..."
+        location=${{ inputs.download_location }}
+        download_dir=$(realpath "$location")
+        echo "Downloading ${{ inputs.download_file }} at ==> ${download_dir}"
+        aws s3 cp s3://${{ inputs.s3_bucket }}/${{ inputs.download_file }} "$download_dir"
+        echo "Downloaded ${{ inputs.download_file }} to $download_dir"
+
+    # ── Upload the manifest as a GHA artifact ────────────────────────
+    - name: Upload artifact_urls.json
       if: ${{ inputs.mode == 'multi-upload' }}
       uses: actions/upload-artifact@v4
       with:
