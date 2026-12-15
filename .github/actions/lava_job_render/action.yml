@@ -137,6 +137,9 @@ runs:
     - name: Create metadata.json
       id: create_metadata
       shell: bash
+      env:
+        DTB_URL: ${{ steps.process_urls.outputs.dtb_url }}
+        DOCKER_IMAGE: ${{ inputs.docker_image }}
       run: |
         echo "Creating job definition"
         # Create the job definition using the processed URLs
@@ -145,9 +148,10 @@ runs:
           --user "$(id -u):$(id -g)" \
           --workdir="$PWD" \
           -v "$(dirname "$PWD")":"$(dirname "$PWD")" \
-          -e dtb_url="${{ steps.process_urls.outputs.dtb_url }}" \
-          ${{ inputs.docker_image }} \
-          jq '.artifacts["dtbs/qcom/${{ env.MACHINE }}.dtb"] = env.dtb_url' data/metadata.json > temp.json && mv temp.json data/metadata.json
+          -e dtb_url="$DTB_URL" \
+          -e machine_name="$MACHINE" \
+          "$DOCKER_IMAGE" \
+          jq '.artifacts["dtbs/qcom/" + env.machine_name + ".dtb"] = env.dtb_url' data/metadata.json > temp.json && mv temp.json data/metadata.json
 
     - name: Upload metadata.json
       id: upload_metadata
@@ -164,6 +168,16 @@ runs:
         FLASH_TYPE: ${{ inputs.flash_type }}
         BUILD_TYPE: ${{ inputs.build_type }}
         IMAGE_TYPE: ${{ inputs.image_type }}
+        KERNEL_VERSION: ${{ inputs.kernel_version }}
+        COMMIT_SHA_INPUT: ${{ inputs.commit_SHA }}
+        INPUT_BRANCH: ${{ inputs.branch }}
+        INPUT_PR_NUMBER: ${{ inputs.pr_number }}
+        DOCKER_IMAGE: ${{ inputs.docker_image }}
+        METADATA_URL: ${{ steps.upload_metadata.outputs.artifact_url }}
+        VMLINUX_URL: ${{ steps.process_urls.outputs.vmlinux_url }}
+        IMAGE_URL_OUTPUT: ${{ steps.process_urls.outputs.image_url }}
+        MODULES_URL: ${{ steps.process_urls.outputs.modules_url }}
+        ROOTFS_URL: ${{ steps.process_urls.outputs.rootfsurl }}
       run: |
         flash_type="${FLASH_TYPE:-qdl}"
         flash_type="$(echo "$flash_type" | tr '[:upper:]' '[:lower:]')"
@@ -177,11 +191,10 @@ runs:
         image_type="$(echo "$image_type" | tr '[:upper:]' '[:lower:]')"
         echo "Image type: $image_type"
 
-        major=$(echo "${{ inputs.kernel_version }}" | cut -d. -f1)
-        patchlevel=$(echo "${{ inputs.kernel_version }}" | cut -d. -f2 | cut -d- -f1)
-        extra=$(echo "${{ inputs.kernel_version }}" | grep -o '\-.*' || echo null)
+        major=$(echo "$KERNEL_VERSION" | cut -d. -f1)
+        patchlevel=$(echo "$KERNEL_VERSION" | cut -d. -f2 | cut -d- -f1)
+        extra=$(echo "$KERNEL_VERSION" | grep -o '\-.*' || echo null)
         echo "Creating job definition"
-        metadata_url="${{ steps.upload_metadata.outputs.artifact_url }}"
 
         # Create the job definition using the processed URLs
         cd ../job_render
@@ -190,17 +203,17 @@ runs:
           --user "$(id -u):$(id -g)" \
           --workdir="$PWD" \
           -v "$(dirname "$PWD")":"$(dirname "$PWD")" \
-          -e metadata_url="$metadata_url" \
-          -e kernel_version="v${{ inputs.kernel_version }}" \
-          -e commit_tag="${{ inputs.kernel_version}}" \
-          -e commit_SHA="${{ inputs.commit_SHA }}" \
+          -e metadata_url="$METADATA_URL" \
+          -e kernel_version="v${KERNEL_VERSION}" \
+          -e commit_tag="$KERNEL_VERSION" \
+          -e commit_SHA="$COMMIT_SHA_INPUT" \
           -e major="$major" \
           -e patchlevel="$patchlevel" \
           -e extra="$extra" \
-          -e branch="${{ inputs.branch }}" \
-          -e pr_number="${{ inputs.pr_number }}" \
+          -e branch="$INPUT_BRANCH" \
+          -e pr_number="$INPUT_PR_NUMBER" \
           -e image_type="$image_type" \
-          ${{ inputs.docker_image }} \
+          "$DOCKER_IMAGE" \
           jq '
               .artifacts.metadata = env.metadata_url
             | .id = env.commit_SHA
@@ -214,18 +227,14 @@ runs:
           ' data/cloudData.json > temp.json && mv temp.json data/cloudData.json
 
         if [[ "$flash_type" == "fastboot" ]]; then
-          vmlinux_url="${{ steps.process_urls.outputs.vmlinux_url }}"
-          image_url="${{ steps.process_urls.outputs.image_url }}"
-          modules_url="${{ steps.process_urls.outputs.modules_url }}"
-
           docker run -i --rm \
             --user "$(id -u):$(id -g)" \
             --workdir="$PWD" \
             -v "$(dirname "$PWD")":"$(dirname "$PWD")" \
-            -e image_url="$image_url" \
-            -e vmlinux_url="$vmlinux_url" \
-            -e modules_url="$modules_url" \
-            ${{ inputs.docker_image }} \
+            -e image_url="$IMAGE_URL_OUTPUT" \
+            -e vmlinux_url="$VMLINUX_URL" \
+            -e modules_url="$MODULES_URL" \
+            "$DOCKER_IMAGE" \
             jq '
               .artifacts.kernel = env.image_url
               | .artifacts.vmlinux = env.vmlinux_url
@@ -233,24 +242,25 @@ runs:
             ' data/cloudData.json > temp.json && mv temp.json data/cloudData.json
 
         elif [[ "$flash_type" == "qdl" ]]; then
-          rootfsurl="${{ steps.process_urls.outputs.rootfsurl }}"
           # using rootfs_url
           docker run -i --rm \
             --user "$(id -u):$(id -g)" \
             --workdir="$PWD" \
             -v "$(dirname "$PWD")":"$(dirname "$PWD")" \
-            -e rootfsurl="$rootfsurl" \
-            ${{ inputs.docker_image }} \
+            -e rootfsurl="$ROOTFS_URL" \
+            "$DOCKER_IMAGE" \
             jq '.artifacts.flash_image = env.rootfsurl' data/cloudData.json > temp.json && mv temp.json data/cloudData.json
         fi
 
     - name: Update firmware and ramdisk
       if: ${{ inputs.flash_type == 'fastboot' }}
       shell: bash
+      env:
+        DOCKER_IMAGE: ${{ inputs.docker_image }}
+        ARTIFACT_URL_BASE: https://qli-prod-artifacts.qualcomm.com/qli-prd-kernel-gh-artifacts
       run: |
         cd ../job_render
-        artifact_url_base="https://qli-prod-artifacts.qualcomm.com/qli-prd-kernel-gh-artifacts"
-        ramdisk_url="${artifact_url_base}/meta-qcom/initramfs-kerneltest-full-image-qcom-armv8a.cpio.gz"
+        ramdisk_url="${ARTIFACT_URL_BASE}/meta-qcom/initramfs-kerneltest-full-image-qcom-armv8a.cpio.gz"
 
         # using ramdisk_url
         docker run -i --rm \
@@ -258,18 +268,18 @@ runs:
           --workdir="$PWD" \
           -v "$(dirname "$PWD")":"$(dirname "$PWD")" \
           -e ramdisk_url="$ramdisk_url" \
-          ${{ inputs.docker_image }} \
+          "$DOCKER_IMAGE" \
           jq '.artifacts.ramdisk = env.ramdisk_url' data/cloudData.json > temp.json && mv temp.json data/cloudData.json
 
         # using firmware_url
-        if [ -n "${{ env.FIRMWARE }}" ]; then
-          firmware_url="${artifact_url_base}/meta-qcom/initramfs-firmware-${{ env.FIRMWARE }}-image-qcom-armv8a.cpio.gz"
+        if [ -n "${FIRMWARE:-}" ]; then
+          firmware_url="${ARTIFACT_URL_BASE}/meta-qcom/initramfs-firmware-${FIRMWARE}-image-qcom-armv8a.cpio.gz"
           docker run -i --rm \
             --user "$(id -u):$(id -g)" \
             --workdir="$PWD" \
             -v "$(dirname "$PWD")":"$(dirname "$PWD")" \
             -e firmware_url="$firmware_url" \
-            ${{ inputs.docker_image }} \
+            "$DOCKER_IMAGE" \
             jq '.artifacts.firmware = env.firmware_url' data/cloudData.json > temp.json && mv temp.json data/cloudData.json
         fi
 
@@ -306,8 +316,8 @@ runs:
         echo "Image type: $image_type"
 
         if [[ "$flash_type" == "fastboot" ]]; then
-          export TARGET="${{ env.LAVA_NAME }}"
-          export TARGET_DTB="${{ env.MACHINE }}"
+          export TARGET="${LAVA_NAME}"
+          export TARGET_DTB="${MACHINE}"
           export BOOT_METHOD=fastboot
           echo "Target $TARGET"
           echo "Target DTB $TARGET_DTB"
@@ -323,8 +333,8 @@ runs:
           else
             EXTRA_ARGS="--qcom-next-ci-premerge"
           fi
-          export TARGET="${{ env.LAVA_NAME }}"
-          export TARGET_DTB="${{ env.MACHINE }}"
+          export TARGET="${LAVA_NAME}"
+          export TARGET_DTB="${MACHINE}"
           export BOOT_METHOD=flasher
           echo "QDL target $TARGET"
           echo "QDL target DTB $TARGET_DTB"
