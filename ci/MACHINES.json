@@ -25,7 +25,7 @@
     "storage": "ufs",
     "hypervisor": "gunyah",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging", "qcom-6.18.y"]
+    "branches": ["qcom-next-staging"]
   },
   "qcs8300-ride": {
     "machine": "qcs8300-ride",
@@ -39,7 +39,7 @@
     "storage": "ufs",
     "hypervisor": "gunyah",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging", "qcom-6.18.y"]
+    "branches": ["qcom-next-staging"]
   },
   "sm8750-mtp": {
     "machine": "sm8750-mtp",
@@ -95,7 +95,7 @@
     "storage": "ufs",
     "hypervisor": "gunyah",
     "build_types": ["kbdev", "yocto"],
-    "branches": ["qcom-next-staging", "qcom-6.18.y"]
+    "branches": ["qcom-next-staging"]
   },
   "kaanapali-mtp": {
     "machine": "kaanapali-mtp",
