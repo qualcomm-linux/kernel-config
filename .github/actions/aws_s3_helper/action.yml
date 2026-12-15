@@ -53,12 +53,16 @@ runs:
       id: stage
       if: ${{ inputs.mode == 'multi-upload' || inputs.mode == 'single-upload' }}
       shell: bash
+      env:
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_LOCAL_FILE: ${{ inputs.local_file }}
+        RUNNER_TEMP_DIR: ${{ runner.temp }}
       run: |
-        staging="${{ runner.temp }}/s3-upload-staging"
+        staging="${RUNNER_TEMP_DIR}/s3-upload-staging"
         rm -rf "$staging"
         mkdir -p "$staging"
 
-        case "${{ inputs.mode }}" in
+        case "$INPUT_MODE" in
           multi-upload)
             while IFS= read -r file; do
               if [ -f "$file" ]; then
@@ -66,10 +70,10 @@ runs:
               else
                 echo "Warning: $file does not exist or is not a regular file."
               fi
-            done < "${{ inputs.local_file }}"
+            done < "$INPUT_LOCAL_FILE"
             ;;
           single-upload)
-            cp -v "${{ inputs.local_file }}" "$staging/"
+            cp -v "$INPUT_LOCAL_FILE" "$staging/"
             ;;
         esac
 
@@ -96,13 +100,16 @@ runs:
       shell: bash
       env:
         BASE_URL: ${{ steps.upload.outputs.url }}
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_LOCAL_FILE: ${{ inputs.local_file }}
+        GH_WORKSPACE: ${{ github.workspace }}
       run: |
         # Strip any trailing slash from the base URL
         base_url="${BASE_URL%/}"
 
-        case "${{ inputs.mode }}" in
+        case "$INPUT_MODE" in
           multi-upload)
-            manifest="${{ github.workspace }}/artifact_urls.json"
+            manifest="${GH_WORKSPACE}/artifact_urls.json"
             echo '{}' > "$manifest"
             while IFS= read -r file; do
               if [ -f "$file" ]; then
@@ -113,10 +120,10 @@ runs:
                 mv "${manifest}.tmp" "$manifest"
                 echo "Artifact URL for $file: $artifact_url"
               fi
-            done < "${{ inputs.local_file }}"
+            done < "$INPUT_LOCAL_FILE"
             ;;
           single-upload)
-            filename="$(basename "${{ inputs.local_file }}")"
+            filename="$(basename "$INPUT_LOCAL_FILE")"
             artifact_url="${base_url}/${filename}"
             echo "artifact_url=${artifact_url}" >> "$GITHUB_OUTPUT"
             echo "Artifact URL: $artifact_url"
@@ -127,13 +134,16 @@ runs:
     - name: Download from S3
       if: ${{ inputs.mode == 'download' }}
       shell: bash
+      env:
+        INPUT_DOWNLOAD_LOCATION: ${{ inputs.download_location }}
+        INPUT_DOWNLOAD_FILE: ${{ inputs.download_file }}
+        INPUT_S3_BUCKET: ${{ inputs.s3_bucket }}
       run: |
         echo "Downloading files from S3 bucket..."
-        location=${{ inputs.download_location }}
-        download_dir=$(realpath "$location")
-        echo "Downloading ${{ inputs.download_file }} at ==> ${download_dir}"
-        aws s3 cp s3://${{ inputs.s3_bucket }}/${{ inputs.download_file }} "$download_dir"
-        echo "Downloaded ${{ inputs.download_file }} to $download_dir"
+        download_dir="$(realpath "$INPUT_DOWNLOAD_LOCATION")"
+        echo "Downloading ${INPUT_DOWNLOAD_FILE} at ==> ${download_dir}"
+        aws s3 cp "s3://${INPUT_S3_BUCKET}/${INPUT_DOWNLOAD_FILE}" "$download_dir"
+        echo "Downloaded ${INPUT_DOWNLOAD_FILE} to $download_dir"
 
     # ── Upload the manifest as a GHA artifact ────────────────────────
     - name: Upload artifact_urls.json
