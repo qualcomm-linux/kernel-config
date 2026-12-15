@@ -1,7 +1,7 @@
 baseline:
   repo: "https://github.com/qualcomm-linux/kernel.git"
-  tag: "v7.4-rc5"
-  sha: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+  tag: "v7.4-rc7"
+  sha: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
 
 topics:
   - name: tech/bsp/clk
