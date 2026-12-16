@@ -33,6 +33,8 @@ jobs:
     runs-on:
       group: GHA-Kernel-SelfHosted-RG
       labels: [self-hosted, kernel-prd-u2404-x64-large-od-ephem]
+    outputs:
+      published_sha: ${{ steps.publish.outputs.published_sha }}
     env:
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
@@ -346,3 +348,15 @@ jobs:
             echo "| Merged PRs | \`${MERGED_JSON:-[]}\` |"
             echo "| Unmerged PRs | \`${FAILED_JSON:-[]}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  tag:
+    name: Tag published qcom-next
+    needs: publish
+    if: ${{ needs.publish.outputs.published_sha != '' }}
+    uses: ./.github/workflows/tag.yml
+    with:
+      branch_name: qcom-next
+      repo: qualcomm-linux/kernel
+      # Tag the candidate verified by the publish job, not a later branch tip.
+      sha: ${{ needs.publish.outputs.published_sha }}
+    secrets: inherit
