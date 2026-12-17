@@ -8,12 +8,22 @@ on:
         description: qcom-next CI run id containing the accepted candidate metadata
         type: string
         required: true
+      create_tag:
+        description: Create a tag for the published qcom-next commit
+        type: boolean
+        required: false
+        default: true
   workflow_dispatch:
     inputs:
       run_id:
         description: qcom-next CI run id containing the accepted candidate metadata
         type: string
         required: true
+      create_tag:
+        description: Create a tag for the published qcom-next commit
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -352,7 +362,7 @@ jobs:
   tag:
     name: Tag published qcom-next
     needs: publish
-    if: ${{ needs.publish.outputs.published_sha != '' }}
+    if: ${{ needs.publish.outputs.published_sha != '' && inputs.create_tag }}
     uses: ./.github/workflows/tag.yml
     with:
       branch_name: qcom-next
