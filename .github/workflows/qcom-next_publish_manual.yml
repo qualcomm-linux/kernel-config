@@ -8,6 +8,11 @@ on:
         description: qcom-next CI run id containing the accepted candidate metadata
         type: string
         required: true
+      create_tag:
+        description: Create a tag for the published qcom-next commit
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -19,3 +24,4 @@ jobs:
     secrets: inherit
     with:
       run_id: ${{ inputs.run_id }}
+      create_tag: ${{ inputs.create_tag }}
