@@ -71,7 +71,7 @@ topics:
   - name: tech/mm/drm
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mm/drm
-    sha: f0a214bcafc6ddb60f95c489c3cc2e1dd6e0fdcc
+    sha: 7531f6914d7dcd474ab2950a6e8957d93b77931b
   - name: tech/mm/fastrpc
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mm/fastrpc
@@ -99,7 +99,7 @@ topics:
   - name: tech/net/bluetooth
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/net/bluetooth
-    sha: a76a919be85b9a4768f2a0091f71ac2d987de70f
+    sha: bd0ecdc8a7c4b4893d0a925cee18b49713d38b0d
   - name: tech/pm/power
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/pm/power
@@ -175,7 +175,7 @@ topics:
   - name: tech/all/shikra
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/shikra
-    sha: 8571924b8f7a376b9466ad1891264494c2f1f4af
+    sha: 42abc7330db8e26bf46a27cd370c5b7e505d0df2
   - name: tech/all/config
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/config
