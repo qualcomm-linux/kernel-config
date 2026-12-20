@@ -1,0 +1,199 @@
+{
+  "version": 1,
+  "source": {
+    "repository": "https://github.com/qualcomm-linux/lava-test-plans.git",
+    "revision": "34059d24ad7a7efb1985abd4d8b33534dced8bb1",
+    "project": "meta-qcom",
+    "test_definitions_repository": "https://github.com/qualcomm-linux/qcom-linux-testkit.git",
+    "testkit_revision": "testkit-2026.12.02"
+  },
+  "notes": [
+    "Profiles split the existing broad qcom-next and meta-qcom nightly suites into lava-test-plans category jobs.",
+    "The pinned lava-test-plans device descriptors continue to apply their per-test EXCLUDED_TESTS lists.",
+    "Target exclusions below mirror descriptor-level pre-merge exclusions where a direct category plan would otherwise reintroduce an unsupported area."
+  ],
+  "categories": {
+    "kernel-baseport": {
+      "plan": "meta-qcom/qcom-distro/kernel/kernel-baseport.yaml"
+    },
+    "kernel-peripherals": {
+      "plan": "meta-qcom/qcom-distro/kernel/kernel-peripherals.yaml"
+    },
+    "kernel-remoteproc": {
+      "plan": "meta-qcom/qcom-distro/kernel/kernel-remoteproc.yaml"
+    },
+    "kernel-security": {
+      "plan": "meta-qcom/qcom-distro/kernel/kernel-security.yaml"
+    },
+    "kernel-storage": {
+      "plan": "meta-qcom/qcom-distro/kernel/kernel-storage.yaml"
+    },
+    "connectivity-bluetooth": {
+      "plan": "meta-qcom/qcom-distro/connectivity/connectivity-bluetooth.yaml"
+    },
+    "connectivity-ethernet": {
+      "plan": "meta-qcom/qcom-distro/connectivity/connectivity-ethernet.yaml"
+    },
+    "connectivity-wifi": {
+      "plan": "meta-qcom/qcom-distro/connectivity/connectivity-wifi.yaml"
+    },
+    "multimedia-audio": {
+      "plan": "meta-qcom/qcom-distro/multimedia/multimedia-audio.yaml"
+    },
+    "multimedia-display": {
+      "plan": "meta-qcom/qcom-distro/multimedia/multimedia-display.yaml"
+    },
+    "multimedia-dsp": {
+      "plan": "meta-qcom/qcom-distro/multimedia/multimedia-dsp.yaml"
+    },
+    "multimedia-graphics": {
+      "plan": "meta-qcom/qcom-distro/multimedia/multimedia-graphics.yaml"
+    },
+    "multimedia-gstreamer": {
+      "plan": "meta-qcom/qcom-distro/multimedia/multimedia-gstreamer.yaml"
+    },
+    "multimedia-video": {
+      "plan": "meta-qcom/qcom-distro/multimedia/multimedia-video.yaml"
+    },
+    "performance": {
+      "plan": "meta-qcom/qcom-distro/performance/performance.yaml"
+    },
+    "system": {
+      "plan": "meta-qcom/qcom-distro/system/system.yaml"
+    },
+    "virtualization": {
+      "plan": "meta-qcom/qcom-distro/virtualization/virtualization.yaml",
+      "requires": {
+        "hypervisor": "kvm"
+      }
+    }
+  },
+  "profiles": {
+    "kbdev": [
+      "kernel-baseport",
+      "kernel-peripherals",
+      "kernel-remoteproc",
+      "kernel-security",
+      "kernel-storage",
+      "connectivity-bluetooth",
+      "connectivity-ethernet",
+      "connectivity-wifi",
+      "multimedia-audio",
+      "multimedia-dsp",
+      "virtualization"
+    ],
+    "yocto": [
+      "kernel-baseport",
+      "kernel-peripherals",
+      "kernel-remoteproc",
+      "kernel-security",
+      "kernel-storage",
+      "connectivity-bluetooth",
+      "connectivity-ethernet",
+      "connectivity-wifi",
+      "multimedia-audio",
+      "multimedia-display",
+      "multimedia-dsp",
+      "multimedia-graphics",
+      "multimedia-gstreamer",
+      "multimedia-video",
+      "performance",
+      "system"
+    ]
+  },
+  "targets": {
+    "qcs6490-rb3gen2": {
+      "exclude": []
+    },
+    "qcs9100-ride-r3": {
+      "exclude": [
+        "multimedia-audio"
+      ],
+      "reason": "The qcs9100-ride-sx descriptor excludes pre-merge audio; direct category rendering must not reintroduce it."
+    },
+    "qcs8300-ride": {
+      "exclude": [
+        "multimedia-audio"
+      ],
+      "reason": "The qcs8300-ride-sx descriptor excludes pre-merge audio; direct category rendering must not reintroduce it."
+    },
+    "sm8750-mtp": {
+      "exclude": [
+        "multimedia-display",
+        "multimedia-graphics"
+      ],
+      "reason": "The sm8750-mtp descriptor excludes pre-merge display and graphics coverage."
+    },
+    "lemans-evk": {
+      "exclude": []
+    },
+    "monaco-evk": {
+      "exclude": []
+    },
+    "qcs615-ride": {
+      "exclude": [
+        "connectivity-bluetooth",
+        "multimedia-audio"
+      ],
+      "reason": "The qcs615-ride descriptor excludes pre-merge Bluetooth and audio coverage."
+    },
+    "kaanapali-mtp": {
+      "exclude": [
+        "connectivity-bluetooth",
+        "multimedia-gstreamer"
+      ],
+      "reason": "The kaanapali-mtp descriptor excludes pre-merge Bluetooth and GStreamer/video coverage."
+    },
+    "hamoa-iot-evk": {
+      "exclude": [
+        "multimedia-audio"
+      ],
+      "reason": "The iq-x7181-evk descriptor excludes AudioRecord, which is expanded into multiple direct audio cases."
+    },
+    "glymur-crd": {
+      "exclude": []
+    },
+    "qrb2210-rb1": {
+      "exclude": [
+        "multimedia-audio"
+      ],
+      "reason": "The rb1-core-kit descriptor excludes pre-merge audio coverage."
+    },
+    "purwa-iot-evk": {
+      "exclude": [
+        "connectivity-bluetooth",
+        "multimedia-audio",
+        "multimedia-display",
+        "multimedia-graphics"
+      ],
+      "reason": "The purwa-iot-evk descriptor excludes pre-merge Bluetooth, audio, display, and graphics coverage."
+    },
+    "shikra-iqs-evk": {
+      "exclude": [
+        "connectivity-wifi",
+        "multimedia-audio",
+        "multimedia-display",
+        "multimedia-graphics",
+        "multimedia-gstreamer"
+      ],
+      "reason": "The shikra-evk descriptor leaves the direct Wi-Fi category empty and excludes pre-merge audio, display/graphics, and GStreamer/video coverage."
+    },
+    "hawi-mtp": {
+      "exclude": []
+    },
+    "eliza-cqs-evk-emmc": {
+      "exclude": []
+    },
+    "mahua-crd": {
+      "exclude": [
+        "connectivity-wifi",
+        "multimedia-audio",
+        "multimedia-gstreamer"
+      ],
+      "reason": "The mahua-crd descriptor leaves the direct Wi-Fi category empty and excludes pre-merge audio and GStreamer/video coverage."
+    },
+    "nord-rrd": {
+      "exclude": []
+    }
+  }
+}

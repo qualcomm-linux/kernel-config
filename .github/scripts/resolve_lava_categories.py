@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Resolve kernel-config LAVA category jobs from the target policy."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+
+class PolicyError(ValueError):
+    """Raised when the policy or requested target selection is invalid."""
+
+
+def load_json(path: Path) -> Any:
+    try:
+        with path.open(encoding="utf-8") as source:
+            return json.load(source)
+    except FileNotFoundError as error:
+        raise PolicyError(f"File not found: {path}") from error
+    except json.JSONDecodeError as error:
+        raise PolicyError(f"Invalid JSON in {path}: {error}") from error
+
+
+def require_mapping(value: Any, name: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise PolicyError(f"{name} must be an object")
+    return value
+
+
+def require_string(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise PolicyError(f"{name} must be a non-empty string")
+    return value
+
+
+def require_string_list(value: Any, name: str) -> list[str]:
+    if not isinstance(value, list) or any(not isinstance(item, str) or not item for item in value):
+        raise PolicyError(f"{name} must be a list of non-empty strings")
+    return value
+
+
+def machine_records(machines: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    records: dict[str, dict[str, Any]] = {}
+    for config_name, value in machines.items():
+        record = require_mapping(value, f"MACHINES.json target {config_name}")
+        machine = require_string(record.get("machine"), f"MACHINES.json target {config_name}.machine")
+        rootfs = require_string(record.get("rootfs"), f"MACHINES.json target {config_name}.rootfs")
+        if machine in records:
+            raise PolicyError(f"MACHINES.json defines {machine} more than once")
+        records[machine] = {
+            "machine": machine,
+            "rootfs": rootfs,
+            "lavaname": record.get("lavaname", ""),
+            "flash_type": record.get("flash_type", ""),
+            "hypervisor": record.get("hypervisor", ""),
+            "build_types": require_string_list(
+                record.get("build_types", []), f"MACHINES.json target {config_name}.build_types"
+            ),
+        }
+    return records
+
+
+def validate_policy(policy: dict[str, Any], records: dict[str, dict[str, Any]]) -> None:
+    if policy.get("version") != 1:
+        raise PolicyError("Unsupported LAVA category policy version")
+
+    source = require_mapping(policy.get("source"), "source")
+    for field in (
+        "repository",
+        "revision",
+        "project",
+        "test_definitions_repository",
+        "testkit_revision",
+    ):
+        require_string(source.get(field), f"source.{field}")
+
+    categories = require_mapping(policy.get("categories"), "categories")
+    if not categories:
+        raise PolicyError("categories must not be empty")
+    for name, value in categories.items():
+        category = require_mapping(value, f"categories.{name}")
+        plan = require_string(category.get("plan"), f"categories.{name}.plan")
+        if not plan.startswith("meta-qcom/qcom-distro/") or not plan.endswith(".yaml"):
+            raise PolicyError(f"categories.{name}.plan must be a meta-qcom qcom-distro YAML path")
+        requirements = category.get("requires", {})
+        require_mapping(requirements, f"categories.{name}.requires")
+
+    profiles = require_mapping(policy.get("profiles"), "profiles")
+    for build_type, selected in profiles.items():
+        for category in require_string_list(selected, f"profiles.{build_type}"):
+            if category not in categories:
+                raise PolicyError(f"profiles.{build_type} references unknown category {category}")
+
+    targets = require_mapping(policy.get("targets"), "targets")
+    unknown_targets = sorted(set(targets) - set(records))
+    missing_targets = sorted(set(records) - set(targets))
+    if unknown_targets:
+        raise PolicyError(f"Policy has unknown targets: {', '.join(unknown_targets)}")
+    if missing_targets:
+        raise PolicyError(f"Policy is missing targets: {', '.join(missing_targets)}")
+    for machine, value in targets.items():
+        target = require_mapping(value, f"targets.{machine}")
+        for category in require_string_list(target.get("exclude", []), f"targets.{machine}.exclude"):
+            if category not in categories:
+                raise PolicyError(f"targets.{machine}.exclude references unknown category {category}")
+
+
+def selected_records(
+    records: dict[str, dict[str, Any]],
+    requested_machines: list[str],
+    rootfs_matrix: list[Any] | None,
+) -> list[dict[str, Any]]:
+    if requested_machines and rootfs_matrix is not None:
+        raise PolicyError("Use either --machine or --rootfs-matrix, not both")
+    if not requested_machines and rootfs_matrix is None:
+        raise PolicyError("Specify at least one --machine or a --rootfs-matrix")
+
+    if requested_machines:
+        selected: list[dict[str, Any]] = []
+        for machine in requested_machines:
+            record = records.get(machine)
+            if record is None:
+                raise PolicyError(f"Unknown machine: {machine}")
+            selected.append(record)
+        return selected
+
+    if not isinstance(rootfs_matrix, list):
+        raise PolicyError("rootfs matrix must be an array")
+
+    selected = []
+    for item in rootfs_matrix:
+        matrix_target = require_mapping(item, "rootfs matrix target")
+        machine = require_string(matrix_target.get("machine"), "rootfs matrix target.machine")
+        record = records.get(machine)
+        if record is None:
+            raise PolicyError(f"Rootfs matrix includes unknown machine: {machine}")
+        rootfs = matrix_target.get("rootfs")
+        if rootfs is not None and rootfs != record["rootfs"]:
+            raise PolicyError(
+                f"Rootfs matrix has {machine} rootfs {rootfs!r}, expected {record['rootfs']!r}"
+            )
+        selected.append(record)
+    return selected
+
+
+def requirement_matches(requirements: dict[str, Any], record: dict[str, Any]) -> bool:
+    for field, wanted in requirements.items():
+        actual = record.get(field)
+        if isinstance(wanted, list):
+            if actual not in wanted:
+                return False
+        elif actual != wanted:
+            return False
+    return True
+
+
+def category_selection(
+    policy: dict[str, Any],
+    record: dict[str, Any],
+    build_type: str,
+    requested_categories: list[str],
+) -> list[str]:
+    categories = require_mapping(policy["categories"], "categories")
+    profiles = require_mapping(policy["profiles"], "profiles")
+    if build_type not in profiles:
+        raise PolicyError(f"No category profile for build type {build_type}")
+    if record["build_types"] and build_type not in record["build_types"]:
+        if requested_categories:
+            raise PolicyError(f"{record['machine']} does not support {build_type} builds")
+        return []
+
+    selected = require_string_list(profiles[build_type], f"profiles.{build_type}")
+    excluded = set(require_string_list(policy["targets"][record["machine"]].get("exclude", []), "exclude"))
+    selected = [
+        category
+        for category in selected
+        if category not in excluded
+        and requirement_matches(require_mapping(categories[category].get("requires", {}), "requires"), record)
+    ]
+
+    if requested_categories:
+        unknown = sorted(set(requested_categories) - set(categories))
+        if unknown:
+            raise PolicyError(f"Unknown category: {', '.join(unknown)}")
+        unavailable = [category for category in requested_categories if category not in selected]
+        if unavailable:
+            raise PolicyError(
+                f"{record['machine']} does not support requested {build_type} categories: "
+                f"{', '.join(unavailable)}"
+            )
+        requested = set(requested_categories)
+        selected = [category for category in selected if category in requested]
+    return selected
+
+
+def parse_categories(values: list[str]) -> list[str]:
+    categories: list[str] = []
+    for value in values:
+        categories.extend(item for item in value.split(",") if item)
+    return categories
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--policy", type=Path, required=True)
+    parser.add_argument("--machines", type=Path, required=True)
+    parser.add_argument("--machine", action="append", default=[])
+    parser.add_argument("--rootfs-matrix", help="JSON array emitted by the loading action")
+    parser.add_argument("--build-type", choices=("kbdev", "yocto"))
+    parser.add_argument("--category", action="append", default=[])
+    parser.add_argument("--check", action="store_true", help="Validate policy coverage without selecting jobs")
+    parser.add_argument("--pretty", action="store_true")
+    args = parser.parse_args()
+
+    try:
+        policy = require_mapping(load_json(args.policy), "policy")
+        records = machine_records(require_mapping(load_json(args.machines), "MACHINES.json"))
+        validate_policy(policy, records)
+        if args.check:
+            return 0
+        if not args.build_type:
+            raise PolicyError("--build-type is required unless --check is used")
+
+        matrix = json.loads(args.rootfs_matrix) if args.rootfs_matrix is not None else None
+        targets = selected_records(records, args.machine, matrix)
+        requested_categories = parse_categories(args.category)
+        source = require_mapping(policy["source"], "source")
+        categories = require_mapping(policy["categories"], "categories")
+        include: list[dict[str, Any]] = []
+        seen: set[tuple[str, str]] = set()
+        for target in targets:
+            for category in category_selection(policy, target, args.build_type, requested_categories):
+                key = (target["machine"], category)
+                if key in seen:
+                    continue
+                seen.add(key)
+                include.append(
+                    {
+                        **target,
+                        "build_type": args.build_type,
+                        "category": category,
+                        "plan": categories[category]["plan"],
+                        "lava_test_plans_repository": source["repository"],
+                        "lava_test_plans_ref": source["revision"],
+                        "test_definitions_repository": source["test_definitions_repository"],
+                        "testkit_revision": source["testkit_revision"],
+                    }
+                )
+        result = {"include": include}
+        print(json.dumps(result, indent=2 if args.pretty else None, separators=None if args.pretty else (",", ":")))
+        return 0
+    except (PolicyError, json.JSONDecodeError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

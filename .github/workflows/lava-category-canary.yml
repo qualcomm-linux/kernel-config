@@ -1,0 +1,256 @@
+name: LAVA category canary
+run-name: "LAVA category canary: ${{ inputs.machine }} / ${{ inputs.category }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      machine:
+        description: Machine name from ci/MACHINES.json
+        type: string
+        required: true
+        default: qcs6490-rb3gen2
+      build_type:
+        description: Category profile to validate
+        type: choice
+        required: true
+        default: kbdev
+        options:
+          - kbdev
+          - yocto
+      category:
+        description: Enabled category from ci/LAVA_TEST_CATEGORIES.json
+        type: string
+        required: true
+        default: kernel-baseport
+      rootfs_url:
+        description: Exact qcomflash archive URL for the canary build
+        type: string
+        required: true
+      audio_clips_url:
+        description: Optional AudioClips archive URL for multimedia-audio validation
+        type: string
+        required: false
+        default: ""
+      submit:
+        description: Submit the rendered LAVA job
+        type: boolean
+        required: true
+        default: false
+      wait_for_result:
+        description: Wait up to five hours and download the LAVA results
+        type: boolean
+        required: true
+        default: false
+
+jobs:
+  resolve:
+    name: Resolve canary category
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.resolve.outputs.matrix }}
+    steps:
+      - name: Checkout kernel-config
+        uses: actions/checkout@v4
+
+      - name: Resolve target/category policy
+        id: resolve
+        shell: bash
+        env:
+          MACHINE: ${{ inputs.machine }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+          CATEGORY: ${{ inputs.category }}
+        run: |
+          set -euo pipefail
+          matrix="$(python3 .github/scripts/resolve_lava_categories.py \
+            --policy ci/LAVA_TEST_CATEGORIES.json \
+            --machines ci/MACHINES.json \
+            --machine "$MACHINE" \
+            --build-type "$BUILD_TYPE" \
+            --category "$CATEGORY")"
+          jq . <<< "$matrix"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  canary:
+    name: "${{ matrix.machine }} / ${{ matrix.category }}"
+    needs: resolve
+    runs-on:
+      group: GHA-Kernel-SelfHosted-RG
+      labels: [self-hosted, kernel-prd-u2404-x64-large-od-ephem]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.resolve.outputs.matrix) }}
+    env:
+      DOCKER_IMAGE: ${{ vars.TECH_TEAM_NAMESPACE }}/kmake-image:${{ vars.KMAKE_IMAGE_VERSION }}
+    steps:
+      - name: Checkout kernel-config
+        uses: actions/checkout@v4
+
+      - name: Render category job
+        id: render
+        uses: ./.github/actions/lava_category_render
+        with:
+          category: ${{ matrix.category }}
+          plan: ${{ matrix.plan }}
+          device: ${{ matrix.rootfs }}
+          rootfs_url: ${{ inputs.rootfs_url }}
+          lava_test_plans_repository: ${{ matrix.lava_test_plans_repository }}
+          lava_test_plans_ref: ${{ matrix.lava_test_plans_ref }}
+          testkit_revision: ${{ matrix.testkit_revision }}
+          test_definitions_repository: ${{ matrix.test_definitions_repository }}
+          build_number: ${{ github.run_id }}-${{ github.run_attempt }}
+          audio_clips_url: ${{ inputs.audio_clips_url }}
+
+      - name: Upload rendered category job
+        uses: actions/upload-artifact@v4
+        with:
+          name: lava-category-job-${{ matrix.machine }}-${{ matrix.category }}
+          path: ${{ steps.render.outputs.job_path }}
+          if-no-files-found: error
+
+      - name: Pull LAVA client image
+        if: ${{ inputs.submit }}
+        uses: qualcomm-linux/kernel-config/.github/actions/pull_docker_image@main
+        with:
+          image: ${{ env.DOCKER_IMAGE }}
+          registry: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com
+
+      - name: Submit LAVA job
+        id: submit
+        if: ${{ inputs.submit }}
+        shell: bash
+        env:
+          JOB_PATH: ${{ steps.render.outputs.job_path }}
+          LAVA_TOKEN: ${{ secrets.LAVA_OSS_TOKEN }}
+          LAVA_USER: ${{ secrets.LAVA_OSS_USER }}
+        run: |
+          set -euo pipefail
+          if [ -z "$LAVA_TOKEN" ] || [ -z "$LAVA_USER" ]; then
+            echo "LAVA credentials are unavailable."
+            exit 1
+          fi
+          submit_output="$(docker run -i --rm \
+            --workdir "$RUNNER_TEMP" \
+            -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+            -e LAVA_TOKEN \
+            -e LAVA_USER \
+            -e JOB_PATH \
+            "$DOCKER_IMAGE" \
+            sh -ceu 'lavacli identities add --token "$LAVA_TOKEN" --uri https://lava-oss.qualcomm.com/RPC2 --username "$LAVA_USER" production && lavacli -i production jobs submit "$JOB_PATH"' 2>&1)" || {
+              echo "$submit_output"
+              exit 1
+            }
+          echo "$submit_output"
+          job_id="$(awk '/^[0-9]+$/ { id=$1 } END { print id }' <<< "$submit_output")"
+          if [ -z "$job_id" ]; then
+            echo "LAVA submission did not return a numeric job ID."
+            exit 1
+          fi
+          echo "job_id=$job_id" >> "$GITHUB_OUTPUT"
+          echo "job_url=https://lava-oss.qualcomm.com/scheduler/job/$job_id" >> "$GITHUB_OUTPUT"
+          echo "JOB_ID=$job_id" >> "$GITHUB_ENV"
+
+      - name: Wait for LAVA result
+        id: wait
+        if: ${{ inputs.submit && inputs.wait_for_result && steps.submit.outputs.job_id != '' }}
+        shell: bash
+        env:
+          LAVA_TOKEN: ${{ secrets.LAVA_OSS_TOKEN }}
+          LAVA_USER: ${{ secrets.LAVA_OSS_USER }}
+        run: |
+          set -euo pipefail
+          state=""
+          start_time="$(date +%s)"
+          while [ "$state" != "Finished" ]; do
+            raw="$(docker run -i --rm \
+              --workdir "$RUNNER_TEMP" \
+              -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+              -e LAVA_TOKEN \
+              -e LAVA_USER \
+              -e JOB_ID \
+              "$DOCKER_IMAGE" \
+              sh -ceu 'lavacli identities add --token "$LAVA_TOKEN" --uri https://lava-oss.qualcomm.com/RPC2 --username "$LAVA_USER" production && lavacli -i production jobs show "$JOB_ID"' 2>&1 || true)"
+            elapsed_hours="$(( ($(date +%s) - start_time) / 3600 ))"
+            if [ "$elapsed_hours" -ge 5 ]; then
+              echo "LAVA canary exceeded the five-hour limit."
+              exit 1
+            fi
+            state="$(awk -F ':' 'tolower($1) == "state" { sub(/^[[:space:]]+/, "", $2); print $2 }' <<< "$raw")"
+            if [ -z "$state" ]; then
+              echo "Unable to determine LAVA state; retrying in 30 seconds."
+              sleep 30
+              continue
+            fi
+            echo "Current LAVA state: $state"
+            if [ "$state" != "Finished" ]; then
+              sleep 30
+            fi
+          done
+          health="$(docker run -i --rm \
+            --workdir "$RUNNER_TEMP" \
+            -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+            -e LAVA_TOKEN \
+            -e LAVA_USER \
+            -e JOB_ID \
+            "$DOCKER_IMAGE" \
+            sh -ceu 'lavacli identities add --token "$LAVA_TOKEN" --uri https://lava-oss.qualcomm.com/RPC2 --username "$LAVA_USER" production && lavacli -i production jobs show "$JOB_ID"' \
+            | awk -F ':' 'tolower($1) == "health" { sub(/^[[:space:]]+/, "", $2); print $2 }')"
+          echo "health=$health" >> "$GITHUB_OUTPUT"
+          [ "$health" = "Complete" ]
+
+      - name: Fetch LAVA results
+        if: ${{ inputs.submit && inputs.wait_for_result && steps.submit.outputs.job_id != '' }}
+        shell: bash
+        env:
+          MACHINE: ${{ matrix.machine }}
+          CATEGORY: ${{ matrix.category }}
+        run: |
+          set -euo pipefail
+          mkdir -p lava-results
+          curl --fail --silent --show-error \
+            "https://lava-oss.qualcomm.com/api/v0.2/jobs/${JOB_ID}/tests/?limit=500" > results.json
+          suite_id="$(curl --fail --silent --show-error \
+            "https://lava-oss.qualcomm.com/api/v0.2/jobs/${JOB_ID}/suites/" \
+            | jq -r '.results[] | select(.name != "lava") | .id' | head -n1)"
+          if [ -z "$suite_id" ] || [ "$suite_id" = "null" ]; then
+            echo "Unable to determine the category test suite."
+            exit 1
+          fi
+          jq --argjson suite_id "$suite_id" '
+            (if type == "object" and .results then .results else . end)
+            | map(select(.suite == $suite_id))
+            | map(select(.result == "pass" or .result == "fail" or .result == "skip" or .result == "error"))
+            | map({name: .name, result: .result})
+          ' results.json > "lava-results/Tests-canary-${MACHINE}-${CATEGORY}.json"
+
+      - name: Upload LAVA result
+        if: ${{ always() && inputs.submit && inputs.wait_for_result }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tests-canary-${{ matrix.machine }}-${{ matrix.category }}
+          path: lava-results/*.json
+          if-no-files-found: ignore
+
+      - name: Summarize canary
+        if: ${{ always() }}
+        shell: bash
+        env:
+          JOB_URL: ${{ steps.submit.outputs.job_url }}
+          JOB_HEALTH: ${{ steps.wait.outputs.health }}
+          TEST_COUNT: ${{ steps.render.outputs.test_count }}
+        run: |
+          {
+            echo "### LAVA category canary"
+            echo
+            echo "- Target: \`${{ matrix.machine }}\`"
+            echo "- Category: \`${{ matrix.category }}\`"
+            echo "- Plan: \`${{ matrix.plan }}\`"
+            echo "- Test definitions: \`$TEST_COUNT\`"
+            if [ -n "$JOB_URL" ]; then
+              echo "- LAVA job: [$JOB_URL]($JOB_URL)"
+            else
+              echo "- LAVA job: not submitted (render-only canary)"
+            fi
+            if [ -n "$JOB_HEALTH" ]; then
+              echo "- LAVA health: \`$JOB_HEALTH\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
