@@ -76,31 +76,29 @@ jobs:
       - name: Parse json files
         run: |
           #!/usr/bin/env bash
-          set -e
+          set -euo pipefail
+          shopt -s nullglob
 
           INPUT_DIR="all-json/"
           OUTPUT="summary.md"
 
-          # Collect file list
           FILES=("$INPUT_DIR"/*.json)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            printf '# Test Matrix\n\nNo test result artifacts were found.\n' > "$OUTPUT"
+            exit 0
+          fi
 
-          # Extract target names (filenames without .json)
           TARGETS=()
           for f in "${FILES[@]}"; do
             base=$(basename "$f" .json)
             TARGETS+=("$base")
           done
 
-          # Build list of ALL test names
-          TESTS=$(grep -ho '"name"[ ]*:[ ]*"[^"]*"' "$INPUT_DIR"/*.json \
-            | sed 's/.*"name"[ ]*:[ ]*"//' | sed 's/"$//' \
-            | sort -u)
+          TESTS=$(jq -r '.[] | [(.category // "uncategorized"), .name] | join("\u001f")' "${FILES[@]}" | sort -u)
 
-          # Start table
           echo "# Test Matrix" > "$OUTPUT"
           echo "" >> "$OUTPUT"
 
-          # Header
           printf "| Test Case " >> "$OUTPUT"
           for t in "${TARGETS[@]}"; do
             target_name="${t#Tests-}"
@@ -115,23 +113,25 @@ jobs:
           done
           printf "|\n" >> "$OUTPUT"
 
-          # Build rows
-          for test in $TESTS; do
-            printf "| %s " "$test" >> "$OUTPUT"
+          while IFS=$'\x1f' read -r category test; do
+            [ -n "$test" ] || continue
+            display_test="$test"
+            if [ "$category" != "uncategorized" ]; then
+              display_test="${category}: ${test}"
+            fi
+            printf "| %s " "$display_test" >> "$OUTPUT"
 
             for t in "${TARGETS[@]}"; do
               file="$INPUT_DIR/$t.json"
-              # Extract the result for this test
-              res=$(grep -A1 "\"name\" *: *\"$test\"" "$file" 2>/dev/null \
-                | grep '"result"' \
-                | sed 's/.*"result"[ ]*:[ ]*"//' | sed 's/"$//' \
-                || true)
-              echo "Salendar : $res"
+              res=$(jq -r --arg c "$category" --arg n "$test" \
+                'first(.[] | select(.name == $n and (.category // "uncategorized") == $c) | .result) // ""' \
+                "$file")
               case "$res" in
                 pass) cell="✅ Pass" ;;
                 fail) cell="❌ Fail" ;;
                 skip) cell="⚠️ skip" ;;
                 error) cell="⛔ Error" ;;
+                unknown) cell="⛔ Unknown" ;;
                 *)    cell="◻️" ;;   # missing
               esac
 
@@ -139,7 +139,7 @@ jobs:
             done
 
             printf "|\n" >> "$OUTPUT"
-          done
+          done <<< "$TESTS"
 
           echo ""
           echo "[OK] Generated table: $OUTPUT"

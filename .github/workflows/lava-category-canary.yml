@@ -68,7 +68,7 @@ jobs:
             --build-type "$BUILD_TYPE" \
             --category "$CATEGORY")"
           jq . <<< "$matrix"
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          printf 'matrix=%s\n' "$(jq -c '{include: .include}' <<< "$matrix")" >> "$GITHUB_OUTPUT"
 
   canary:
     name: "${{ matrix.machine }} / ${{ matrix.category }}"
@@ -129,8 +129,8 @@ jobs:
             exit 1
           fi
           submit_output="$(docker run -i --rm \
-            --workdir "$RUNNER_TEMP" \
-            -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+            --workdir "$GITHUB_WORKSPACE" \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
             -e LAVA_TOKEN \
             -e LAVA_USER \
             -e JOB_PATH \
@@ -174,7 +174,7 @@ jobs:
               echo "LAVA canary exceeded the five-hour limit."
               exit 1
             fi
-            state="$(awk -F ':' 'tolower($1) == "state" { sub(/^[[:space:]]+/, "", $2); print $2 }' <<< "$raw")"
+            state="$(awk -F ':' 'tolower($1) ~ /^[[:space:]]*state[[:space:]]*$/ { sub(/^[[:space:]]+/, "", $2); print $2 }' <<< "$raw")"
             if [ -z "$state" ]; then
               echo "Unable to determine LAVA state; retrying in 30 seconds."
               sleep 30
@@ -193,7 +193,7 @@ jobs:
             -e JOB_ID \
             "$DOCKER_IMAGE" \
             sh -ceu 'lavacli identities add --token "$LAVA_TOKEN" --uri https://lava-oss.qualcomm.com/RPC2 --username "$LAVA_USER" production && lavacli -i production jobs show "$JOB_ID"' \
-            | awk -F ':' 'tolower($1) == "health" { sub(/^[[:space:]]+/, "", $2); print $2 }')"
+            | awk -F ':' 'tolower($1) ~ /^[[:space:]]*health[[:space:]]*$/ { sub(/^[[:space:]]+/, "", $2); print $2 }')"
           echo "health=$health" >> "$GITHUB_OUTPUT"
           [ "$health" = "Complete" ]
 
@@ -203,24 +203,38 @@ jobs:
         env:
           MACHINE: ${{ matrix.machine }}
           CATEGORY: ${{ matrix.category }}
+          EXPECTED_TESTS: ${{ steps.render.outputs.expected_tests }}
         run: |
           set -euo pipefail
           mkdir -p lava-results
           curl --fail --silent --show-error \
             "https://lava-oss.qualcomm.com/api/v0.2/jobs/${JOB_ID}/tests/?limit=500" > results.json
-          suite_id="$(curl --fail --silent --show-error \
+          suite_ids="$(curl --fail --silent --show-error \
             "https://lava-oss.qualcomm.com/api/v0.2/jobs/${JOB_ID}/suites/" \
-            | jq -r '.results[] | select(.name != "lava") | .id' | head -n1)"
-          if [ -z "$suite_id" ] || [ "$suite_id" = "null" ]; then
-            echo "Unable to determine the category test suite."
+            | jq -c '[.results[]? | select(.name != "lava") | .id] | unique')"
+          if ! jq -e 'type == "array" and length > 0 and all(.[]; type == "number")' \
+            <<< "$suite_ids" >/dev/null; then
+            echo "Unable to determine category test suites."
             exit 1
           fi
-          jq --argjson suite_id "$suite_id" '
+          if ! jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and length > 0)' \
+            <<< "$EXPECTED_TESTS" >/dev/null; then
+            echo "Rendered category job did not provide expected testcase IDs."
+            exit 1
+          fi
+          jq --argjson suite_ids "$suite_ids" --arg category "$CATEGORY" '
             (if type == "object" and .results then .results else . end)
-            | map(select(.suite == $suite_id))
-            | map(select(.result == "pass" or .result == "fail" or .result == "skip" or .result == "error"))
-            | map({name: .name, result: .result})
+            | map(select(.suite as $suite | ($suite_ids | index($suite))))
+            | map(select((.result | type) == "string" and .result != ""))
+            | map({name: .name, result: .result, category: $category})
           ' results.json > "lava-results/Tests-canary-${MACHINE}-${CATEGORY}.json"
+          if ! jq -e --argjson expected_tests "$EXPECTED_TESTS" '
+            type == "array" and length > 0
+            and (. as $results | all($expected_tests[]; . as $expected | any($results[]; .name == $expected)))
+          ' "lava-results/Tests-canary-${MACHINE}-${CATEGORY}.json" >/dev/null; then
+            echo "LAVA job ${JOB_ID} did not return all expected testcase results."
+            exit 1
+          fi
 
       - name: Upload LAVA result
         if: ${{ always() && inputs.submit && inputs.wait_for_result }}

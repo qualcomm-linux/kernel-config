@@ -170,7 +170,7 @@ jobs:
                 TARGETS+=("$(basename "$f" .json | sed 's/^Tests-//')")
               done
 
-              TESTS=$(jq -r '.[].name' "${FILES[@]}" | sort -u)
+              TESTS=$(jq -r '.[] | [(.category // "uncategorized"), .name] | join("\u001f")' "${FILES[@]}" | sort -u)
 
               printf "| Test Case "
               for t in "${TARGETS[@]}"; do
@@ -188,15 +188,22 @@ jobs:
               for _ in "${TARGETS[@]}"; do printf "| :---: "; done
               printf "|\n"
 
-              while IFS= read -r test; do
-                printf "| %s " "$test"
+              while IFS=$'\x1f' read -r category test; do
+                display_test="$test"
+                if [ "$category" != "uncategorized" ]; then
+                  display_test="${category}: ${test}"
+                fi
+                printf "| %s " "$display_test"
                 for t in "${TARGETS[@]}"; do
-                  res=$(jq -r --arg n "$test" '.[] | select(.name==$n) | .result'                     "$INPUT_DIR/Tests-${t}.json" 2>/dev/null || true)
+                  res=$(jq -r --arg c "$category" --arg n "$test" \
+                    'first(.[] | select(.name == $n and (.category // "uncategorized") == $c) | .result) // ""' \
+                    "$INPUT_DIR/Tests-${t}.json" 2>/dev/null || true)
                   case "$res" in
                     pass)  cell="✅" ;;
                     fail)  cell="❌" ;;
                     skip)  cell="⚠️" ;;
                     error) cell="⛔" ;;
+                    unknown) cell="⛔" ;;
                     *)     cell="➖" ;;
                   esac
                   printf "| %s " "$cell"

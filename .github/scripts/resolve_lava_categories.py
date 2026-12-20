@@ -88,7 +88,10 @@ def validate_policy(policy: dict[str, Any], records: dict[str, dict[str, Any]]) 
 
     profiles = require_mapping(policy.get("profiles"), "profiles")
     for build_type, selected in profiles.items():
-        for category in require_string_list(selected, f"profiles.{build_type}"):
+        profile_categories = require_string_list(selected, f"profiles.{build_type}")
+        if len(set(profile_categories)) != len(profile_categories):
+            raise PolicyError(f"profiles.{build_type} contains duplicate categories")
+        for category in profile_categories:
             if category not in categories:
                 raise PolicyError(f"profiles.{build_type} references unknown category {category}")
 
@@ -228,17 +231,33 @@ def main() -> int:
         source = require_mapping(policy["source"], "source")
         categories = require_mapping(policy["categories"], "categories")
         include: list[dict[str, Any]] = []
+        target_include: list[dict[str, Any]] = []
         seen: set[tuple[str, str]] = set()
+        seen_targets: set[str] = set()
         for target in targets:
-            for category in category_selection(policy, target, args.build_type, requested_categories):
+            selected_categories = category_selection(policy, target, args.build_type, requested_categories)
+            if selected_categories and target["flash_type"] != "qdl":
+                raise PolicyError(
+                    f"{target['machine']} uses unsupported flash type {target['flash_type']!r}; "
+                    "category jobs require qdl"
+                )
+            if selected_categories and target["machine"] not in seen_targets:
+                seen_targets.add(target["machine"])
+                target_include.append(
+                    {
+                        "machine": target["machine"],
+                        "categories_json": json.dumps(selected_categories, separators=(",", ":")),
+                    }
+                )
+            for category in selected_categories:
                 key = (target["machine"], category)
                 if key in seen:
                     continue
                 seen.add(key)
                 include.append(
                     {
-                        **target,
-                        "build_type": args.build_type,
+                        "machine": target["machine"],
+                        "rootfs": target["rootfs"],
                         "category": category,
                         "plan": categories[category]["plan"],
                         "lava_test_plans_repository": source["repository"],
@@ -247,7 +266,7 @@ def main() -> int:
                         "testkit_revision": source["testkit_revision"],
                     }
                 )
-        result = {"include": include}
+        result = {"include": include, "targets": {"include": target_include}}
         print(json.dumps(result, indent=2 if args.pretty else None, separators=None if args.pretty else (",", ":")))
         return 0
     except (PolicyError, json.JSONDecodeError) as error:

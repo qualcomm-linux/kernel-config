@@ -53,6 +53,9 @@ outputs:
   test_count:
     description: Number of qcom-linux-testkit definitions in the rendered job
     value: ${{ steps.render.outputs.test_count }}
+  expected_tests:
+    description: JSON array of testcase IDs expected from the rendered job
+    value: ${{ steps.render.outputs.expected_tests }}
 
 runs:
   using: composite
@@ -96,7 +99,9 @@ runs:
         AUDIO_CLIPS_URL: ${{ inputs.audio_clips_url }}
       run: |
         set -euo pipefail
-        output_dir="${RUNNER_TEMP}/lava-category-jobs/${CATEGORY}"
+        # The submission container mounts GITHUB_WORKSPACE, so keep the rendered
+        # job there instead of in RUNNER_TEMP.
+        output_dir="${GITHUB_WORKSPACE}/lava-category-jobs/${CATEGORY}"
         manifest="${output_dir}/manifest.json"
         python3 "${GITHUB_WORKSPACE}/.github/scripts/render_lava_category.py" \
           --category "$CATEGORY" \
@@ -117,3 +122,4 @@ runs:
           --audio-clips-url "$AUDIO_CLIPS_URL"
         echo "job_path=$(jq -r '.job_path' "$manifest")" >> "$GITHUB_OUTPUT"
         echo "test_count=$(jq -r '.test_count' "$manifest")" >> "$GITHUB_OUTPUT"
+        echo "expected_tests=$(jq -c '.expected_tests' "$manifest")" >> "$GITHUB_OUTPUT"

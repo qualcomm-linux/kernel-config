@@ -63,16 +63,18 @@ normalize_known_failures() {
     normalized = failures.map do |entry|
       if entry.is_a?(Hash)
         target = fetch_value(entry, "target") || "*"
+        category = fetch_value(entry, "category") || "*"
         name = fetch_value(entry, "name") || fetch_value(entry, "test")
         result = fetch_value(entry, "result") || "*"
       else
         value = entry.to_s
         parts = value.split("::", 2)
         target = parts.length == 2 ? parts[0] : "*"
+        category = "*"
         name = parts.length == 2 ? parts[1] : value
         result = "*"
       end
-      {"target" => target.to_s, "name" => name.to_s, "result" => result.to_s}
+      {"target" => target.to_s, "category" => category.to_s, "name" => name.to_s, "result" => result.to_s}
     end.reject { |failure| failure["name"].empty? }
 
     puts JSON.generate(normalized)
@@ -188,21 +190,26 @@ if [ "${#targets[@]}" -gt 0 ]; then
     fi
 
     if [ "$non_pass" -ne 0 ]; then
-      while IFS=$'\t' read -r test_name result; do
+      while IFS=$'\x1f' read -r category test_name result; do
         [ -n "$test_name" ] || continue
+        display_name="$test_name"
+        if [ "$category" != "uncategorized" ]; then
+          display_name="${category}: ${test_name}"
+        fi
         if jq -e \
           --arg target "$target" \
+          --arg category "$category" \
           --arg name "$test_name" \
           --arg result "$result" \
-          'any(.[]; (.target == "*" or .target == $target) and .name == $name and (.result == "*" or .result == $result))' \
+          'any(.[]; (.target == "*" or .target == $target) and (.category == "*" or .category == $category) and .name == $name and (.result == "*" or .result == $result))' \
           "$known_failures_file" >/dev/null; then
-          append_known_failure "\`${target}\`: \`${test_name}\` => \`${result}\`."
-          printf '::notice title=test-results::known failure: %s: %s => %s\n' "$target" "$test_name" "$result"
+          append_known_failure "\`${target}\`: \`${display_name}\` => \`${result}\`."
+          printf '::notice title=test-results::known failure: %s: %s => %s\n' "$target" "$display_name" "$result"
         else
-          append_unexpected_failure "\`${target}\`: \`${test_name}\` => \`${result}\`."
-          printf '::error title=test-results::unexpected failure: %s: %s => %s\n' "$target" "$test_name" "$result"
+          append_unexpected_failure "\`${target}\`: \`${display_name}\` => \`${result}\`."
+          printf '::error title=test-results::unexpected failure: %s: %s => %s\n' "$target" "$display_name" "$result"
         fi
-      done < <(jq -r '.[] | select(.result != "pass") | [.name, .result] | @tsv' "$file")
+      done < <(jq -r '.[] | select(.result != "pass") | [(.category // "uncategorized"), .name, .result] | join("\u001f")' "$file")
     fi
   done
 
@@ -234,9 +241,13 @@ if [ "${#targets[@]}" -gt 0 ]; then
     printf "|\n"
 
     if [ "${#files[@]}" -gt 0 ]; then
-      while IFS= read -r test_name; do
+      while IFS=$'\x1f' read -r category test_name; do
         [ -n "$test_name" ] || continue
-        printf "| %s " "$test_name"
+        display_name="$test_name"
+        if [ "$category" != "uncategorized" ]; then
+          display_name="${category}: ${test_name}"
+        fi
+        printf "| %s " "$display_name"
         for target in "${targets[@]}"; do
           file="${result_files_by_target[$target]:-}"
           if [ -z "$file" ]; then
@@ -245,18 +256,19 @@ if [ "${#targets[@]}" -gt 0 ]; then
             continue
           fi
 
-          result="$(jq -r --arg name "$test_name" 'first(.[] | select(.name == $name) | .result) // ""' "$file")"
+          result="$(jq -r --arg category "$category" --arg name "$test_name" 'first(.[] | select(.name == $name and (.category // "uncategorized") == $category) | .result) // ""' "$file")"
           case "$result" in
             pass) cell="✅ Pass" ;;
             fail) cell="❌ Fail" ;;
             skip) cell="⚠️ skip" ;;
             error) cell="⛔ Error" ;;
+            unknown) cell="⛔ Unknown" ;;
             *) cell="◻️" ;;
           esac
           printf "| %s " "$cell"
         done
         printf "|\n"
-      done < <(jq -r '.[].name' "${files[@]}" | sort -u)
+      done < <(jq -r '.[] | [(.category // "uncategorized"), .name] | join("\u001f")' "${files[@]}" | sort -u)
     fi
   } >> "$summary_file"
 fi

@@ -12,6 +12,9 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 
 IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 PLAN = re.compile(r"^meta-qcom/qcom-distro/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.yaml$")
+AUDIO_CONFIG = re.compile(
+    r"^Runner/suites/Multimedia/Audio/(AudioRecord|AudioPlayback)/\1_Config([0-9]+)\.yaml$"
+)
 
 
 def require_identifier(value: str, name: str) -> str:
@@ -39,7 +42,62 @@ def write_variables(path: Path, variables: dict[str, str]) -> None:
     path.write_text("".join(f"{key}={value}\n" for key, value in variables.items()), encoding="utf-8")
 
 
-def test_definition_count(job_path: Path) -> int:
+def normalize_audio_definitions(job_path: Path, category: str) -> None:
+    """Use parameterized audio definitions so LAVA receives config-specific IDs."""
+
+    if category != "multimedia-audio":
+        return
+
+    try:
+        from ruamel.yaml import YAML
+    except ImportError as error:
+        raise ValueError("lava-test-plans dependencies are not installed") from error
+
+    yaml = YAML()
+    with job_path.open(encoding="utf-8") as source:
+        job = yaml.load(source)
+    if not isinstance(job, dict):
+        raise ValueError(f"Rendered job {job_path} is not a YAML object")
+
+    for action in job.get("actions", []):
+        if not isinstance(action, dict) or not isinstance(action.get("test"), dict):
+            continue
+        definitions = action["test"].get("definitions", [])
+        if not isinstance(definitions, list):
+            raise ValueError(f"Rendered job {job_path} has invalid test definitions")
+        for definition in definitions:
+            if not isinstance(definition, dict):
+                raise ValueError(f"Rendered job {job_path} has an invalid test definition")
+            path = definition.get("path")
+            if not isinstance(path, str):
+                continue
+            match = AUDIO_CONFIG.fullmatch(path)
+            if match is None:
+                continue
+            suite, config_number = match.groups()
+            expected = definition.get("expected")
+            testcase_id = f"{suite}_Config{config_number}"
+            if expected != [testcase_id]:
+                raise ValueError(
+                    f"Rendered audio definition {path} has unexpected testcase ID {expected!r}"
+                )
+            params = definition.setdefault("params", {})
+            if not isinstance(params, dict):
+                raise ValueError(f"Rendered audio definition {path} has invalid parameters")
+            config_index = str(int(config_number))
+            definition["path"] = f"Runner/suites/Multimedia/Audio/{suite}/{suite}.yaml"
+            if suite == "AudioRecord":
+                params["CONFIG_NAMES"] = f"record_config{config_index}"
+            else:
+                params["CLIP_NAMES"] = f"playback_config{config_index}"
+            params["RES_SUFFIX"] = f"Config{config_number}"
+            params["LAVA_TESTCASE_ID"] = testcase_id
+
+    with job_path.open("w", encoding="utf-8") as destination:
+        yaml.dump(job, destination)
+
+
+def test_definitions(job_path: Path) -> tuple[int, list[str]]:
     try:
         from ruamel.yaml import YAML
     except ImportError as error:
@@ -51,13 +109,28 @@ def test_definition_count(job_path: Path) -> int:
     actions = job.get("actions", [])
     if not isinstance(actions, list):
         raise ValueError(f"Rendered job {job_path} has invalid actions")
-    return sum(
-        len(action["test"].get("definitions", []))
-        for action in actions
-        if isinstance(action, dict)
-        and isinstance(action.get("test"), dict)
-        and isinstance(action["test"].get("definitions", []), list)
-    )
+    count = 0
+    expected_tests: list[str] = []
+    for action in actions:
+        if not isinstance(action, dict) or not isinstance(action.get("test"), dict):
+            continue
+        definitions = action["test"].get("definitions", [])
+        if not isinstance(definitions, list):
+            raise ValueError(f"Rendered job {job_path} has invalid test definitions")
+        for definition in definitions:
+            if not isinstance(definition, dict):
+                raise ValueError(f"Rendered job {job_path} has an invalid test definition")
+            count += 1
+            name = definition.get("name")
+            expected = definition.get("expected")
+            if not isinstance(expected, list) or not expected:
+                expected = [name]
+            if any(not isinstance(test, str) or not test for test in expected):
+                raise ValueError(f"Rendered job {job_path} has an invalid expected testcase")
+            expected_tests.extend(expected)
+    if len(set(expected_tests)) != len(expected_tests):
+        raise ValueError(f"Rendered job {job_path} has duplicate expected testcase names")
+    return count, expected_tests
 
 
 def main() -> int:
@@ -144,7 +217,8 @@ def main() -> int:
             raise ValueError(
                 f"Expected one rendered {Path(args.plan).name} job, found {len(candidates)}"
             )
-        test_count = test_definition_count(candidates[0])
+        normalize_audio_definitions(candidates[0], category)
+        test_count, expected_tests = test_definitions(candidates[0])
         if test_count == 0:
             raise ValueError(
                 f"Rendered category {category} for {device} has no test definitions after exclusions"
@@ -156,6 +230,7 @@ def main() -> int:
             "job_path": str(candidates[0].resolve()),
             "plan": args.plan,
             "test_count": test_count,
+            "expected_tests": expected_tests,
         }
         args.manifest.parent.mkdir(parents=True, exist_ok=True)
         args.manifest.write_text(json.dumps(manifest), encoding="utf-8")
