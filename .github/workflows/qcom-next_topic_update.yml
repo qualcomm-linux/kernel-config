@@ -712,31 +712,136 @@ jobs:
             }
 
             const prs = JSON.parse(prsRaw);
+            const failureLines = (summary, heading) => {
+              const match = summary.match(
+                new RegExp(`#### ${heading}\\n([\\s\\S]*?)(?=\\n#### |\\n</details>|$)`),
+              );
+              return match ? match[1].split('\n').filter((line) => line.startsWith('- ')) : [];
+            };
+            const failureDetails = (heading, reports, property, extraSections = []) => {
+              const sections = [
+                ...reports.map((report) => ({
+                  name: report.name,
+                  failures: report[property],
+                })),
+                ...extraSections,
+              ].filter((section) => section.failures.length);
+              const count = sections.reduce((total, section) => total + section.failures.length, 0);
+              const formattedSections = sections
+                .map((section) => [`#### ${section.name}`, ...section.failures].join('\n'));
+              const content = formattedSections.length
+                ? formattedSections.join('\n\n')
+                : `No ${heading.toLowerCase()}.`;
+              return [
+                '<details>',
+                `<summary>${heading} (${count})</summary>`,
+                '',
+                content,
+                '',
+                '</details>',
+              ].join('\n');
+            };
             const reports = [
               {
+                key: 'kbdev-multimedia',
                 name: 'kbdev multimedia',
                 summaryFile: process.env.KBDEV_SUMMARY_FILE,
               },
               {
+                key: 'yocto-multimedia',
                 name: 'Yocto multimedia',
                 summaryFile: process.env.YOCTO_MULTIMEDIA_SUMMARY_FILE,
               },
               {
+                key: 'yocto-proprietary',
                 name: 'Yocto proprietary',
                 summaryFile: process.env.YOCTO_PROPRIETARY_SUMMARY_FILE,
               },
             ];
+            for (const report of reports) {
+              report.summaryAvailable = Boolean(report.summaryFile && fs.existsSync(report.summaryFile));
+              report.summary = report.summaryAvailable
+                ? fs.readFileSync(report.summaryFile, 'utf8')
+                : `### qcom-next: ${report.name} test results\n\nResult evaluation did not complete; see the workflow logs.`;
+              report.knownFailures = failureLines(report.summary, 'Known failures');
+              report.unknownFailures = report.summaryAvailable
+                ? failureLines(report.summary, 'Unexpected failures')
+                : ['- Result evaluation did not complete; see workflow logs.'];
+            }
+            const candidateFailures = [
+              ...new Set(reports.flatMap((report) => failureLines(report.summary, 'Candidate failure'))),
+            ];
 
             for (const pr of prs) {
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number,
+                per_page: 100,
+              });
+
               for (const report of reports) {
-                const body = report.summaryFile && fs.existsSync(report.summaryFile)
-                  ? fs.readFileSync(report.summaryFile, 'utf8')
-                  : `### qcom-next: ${report.name} test results\n\nResult evaluation did not complete; see the workflow logs.`;
+                // runId is stable across reruns, so this identifies one report type per run.
+                const marker = `<!-- qcom-next-test-results:${context.runId}:${report.key} -->`;
+                const heading = `### qcom-next: ${report.name} test results`;
+                const legacyRunUrl = `/actions/runs/${context.runId}/`;
+                const body = `${marker}\n${report.summary}`;
+                const existing = comments.find((comment) => {
+                  const commentBody = comment.body || '';
+                  return commentBody.includes(marker) ||
+                    (commentBody.includes(heading) && commentBody.includes(legacyRunUrl));
+                });
+
+                if (existing) {
+                  await github.rest.issues.updateComment({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    comment_id: existing.id,
+                    body,
+                  });
+                } else {
+                  const created = await github.rest.issues.createComment({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    issue_number: pr.number,
+                    body,
+                  });
+                  comments.push(created.data);
+                }
+              }
+
+              const failureMarker = `<!-- qcom-next-test-failures:${context.runId} -->`;
+              const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}/attempts/${context.runAttempt}`;
+              const failureBody = [
+                failureMarker,
+                '### qcom-next: test failures',
+                '',
+                `Run: ${runUrl}`,
+                '',
+                failureDetails('Known failures', reports, 'knownFailures'),
+                '',
+                failureDetails('Unknown failures', reports, 'unknownFailures', [
+                  {
+                    name: 'Candidate workflow',
+                    failures: candidateFailures,
+                  },
+                ]),
+              ].join('\n');
+              const existingFailure = comments.find((comment) => comment.body?.includes(failureMarker));
+
+              if (existingFailure) {
+                await github.rest.issues.updateComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: existingFailure.id,
+                  body: failureBody,
+                });
+              } else {
                 await github.rest.issues.createComment({
                   owner: context.repo.owner,
                   repo: context.repo.repo,
                   issue_number: pr.number,
-                  body,
+                  body: failureBody,
                 });
               }
             }
