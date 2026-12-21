@@ -107,7 +107,7 @@ jobs:
 
       - name: Pull LAVA client image
         if: ${{ inputs.submit }}
-        uses: qualcomm-linux/kernel-config/.github/actions/pull_docker_image@main
+        uses: qualcomm-linux/kernel-config/.github/actions/pull_docker_image@test_plan_change
         with:
           image: ${{ env.DOCKER_IMAGE }}
           registry: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com

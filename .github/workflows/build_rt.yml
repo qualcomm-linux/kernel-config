@@ -53,14 +53,14 @@ jobs:
           repo: ${{ inputs.repo }}
 
       - name: Pull docker image
-        uses: qualcomm-linux/kernel-config/.github/actions/pull_docker_image@main
+        uses: qualcomm-linux/kernel-config/.github/actions/pull_docker_image@test_plan_change
         with:
           image: ${{ inputs.docker_image }}
           registry: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com
 
       - name: Build workspace
         id: build_workspace
-        uses: qualcomm-linux/kernel-config/.github/actions/build@main
+        uses: qualcomm-linux/kernel-config/.github/actions/build@test_plan_change
         with:
           docker_image: ${{ inputs.docker_image }}
           workspace_path: ${{ steps.sync.outputs.workspace_path }}

@@ -155,7 +155,7 @@ runs:
 
     - name: Upload metadata.json
       id: upload_metadata
-      uses: qualcomm-linux/kernel-config/.github/actions/aws_s3_helper@main
+      uses: qualcomm-linux/kernel-config/.github/actions/aws_s3_helper@test_plan_change
       with:
         local_file: ../job_render/data/metadata.json
         s3_bucket: qli-prd-kernel-gh-artifacts
@@ -285,7 +285,7 @@ runs:
 
     - name: Upload cloudData.json
       id: upload_clouddata
-      uses: qualcomm-linux/kernel-config/.github/actions/aws_s3_helper@main
+      uses: qualcomm-linux/kernel-config/.github/actions/aws_s3_helper@test_plan_change
       with:
         local_file: ../job_render/data/cloudData.json
         s3_bucket: qli-prd-kernel-gh-artifacts

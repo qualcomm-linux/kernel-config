@@ -76,7 +76,7 @@ jobs:
           fetch-depth: 0
 
       - name: Pull docker image
-        uses: qualcomm-linux/kernel-config/.github/actions/pull_docker_image@main
+        uses: qualcomm-linux/kernel-config/.github/actions/pull_docker_image@test_plan_change
         with:
           image: ${{ inputs.docker_image }}
           registry: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com
@@ -102,7 +102,7 @@ jobs:
           fi
 
       - name: Create LAVA job definition
-        uses: qualcomm-linux/kernel-config/.github/actions/lava_job_render@main
+        uses: qualcomm-linux/kernel-config/.github/actions/lava_job_render@test_plan_change
         id: create_job_definition
         with:
           docker_image: ${{ inputs.docker_image }}
@@ -239,7 +239,7 @@ jobs:
           fetch-depth: 0
 
       - name: Pull docker image
-        uses: qualcomm-linux/kernel-config/.github/actions/pull_docker_image@main
+        uses: qualcomm-linux/kernel-config/.github/actions/pull_docker_image@test_plan_change
         with:
           image: ${{ inputs.docker_image }}
           registry: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com

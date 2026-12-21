@@ -73,7 +73,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Set Status
-        uses: qualcomm-linux/kernel-config/.github/actions/workflow_status@main
+        uses: qualcomm-linux/kernel-config/.github/actions/workflow_status@test_plan_change
         with:
           sha: ${{ inputs.sha }}
           action_mode: start
@@ -110,7 +110,7 @@ jobs:
     if: needs.loading.outputs.axiom_enabled == 'true'
     steps:
       - name: Post check run
-        uses: qualcomm-linux/kernel-config/.github/actions/check_run@main
+        uses: qualcomm-linux/kernel-config/.github/actions/check_run@test_plan_change
         with:
           sha: ${{ inputs.sha }}
           repo: ${{ inputs.repo }}
@@ -285,7 +285,7 @@ jobs:
     needs: [build_yocto, check_run, test]
     steps:
       - name: Set final status
-        uses: qualcomm-linux/kernel-config/.github/actions/workflow_status@main
+        uses: qualcomm-linux/kernel-config/.github/actions/workflow_status@test_plan_change
         with:
           sha: ${{ inputs.sha }}
           action_mode: ${{ needs.build_yocto.result == 'success' && (needs.test.result != 'skipped' && needs.test.result || needs.build_yocto.result) || needs.build_yocto.result }}
