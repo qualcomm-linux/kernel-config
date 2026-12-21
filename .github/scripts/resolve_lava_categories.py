@@ -2,8 +2,12 @@
 """Resolve Yocto LAVA category jobs from the target policy."""
 
 import argparse
+import base64
 import json
+import os
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +50,63 @@ def require_positive_integer(value: Any, name: str) -> int:
     return value
 
 
+def fetch_legacy_suite(
+    test_definitions_repository: str,
+    testkit_revision: str,
+    legacy_suite: str,
+) -> str:
+    """Fetch the legacy suite YAML from the test definitions repository.
+
+    Creates a temporary bare git repo, shallow-fetches the requested revision,
+    and reads the suite file content without a full clone.
+    """
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    try:
+        with tempfile.TemporaryDirectory(prefix="suite-fetch-") as tmpdir:
+            subprocess.run(
+                ["git", "init", "--bare"],
+                cwd=tmpdir,
+                env=env,
+                capture_output=True,
+                check=True,
+                timeout=30,
+            )
+            subprocess.run(
+                [
+                    "git",
+                    "fetch",
+                    "--depth=1",
+                    test_definitions_repository,
+                    testkit_revision,
+                ],
+                cwd=tmpdir,
+                env=env,
+                capture_output=True,
+                check=True,
+                timeout=90,
+            )
+            result = subprocess.run(
+                ["git", "show", f"FETCH_HEAD:{legacy_suite}"],
+                cwd=tmpdir,
+                env=env,
+                capture_output=True,
+                check=True,
+                timeout=30,
+            )
+            return result.stdout.decode("utf-8")
+    except subprocess.CalledProcessError as error:
+        stderr = error.stderr.decode("utf-8", errors="replace").strip() if error.stderr else ""
+        raise PolicyError(
+            f"Failed to fetch legacy suite {legacy_suite!r} at "
+            f"{testkit_revision!r} from {test_definitions_repository!r}: {stderr}"
+        ) from error
+    except subprocess.TimeoutExpired as error:
+        raise PolicyError(
+            f"Timed out fetching legacy suite {legacy_suite!r} from "
+            f"{test_definitions_repository!r}"
+        ) from error
+
+
 def machine_records(machines: dict[str, Any]) -> dict[str, dict[str, Any]]:
     records: dict[str, dict[str, Any]] = {}
     for config_name, value in machines.items():
@@ -86,9 +147,6 @@ def validate_policy(policy: dict[str, Any], records: dict[str, dict[str, Any]]) 
         raise PolicyError("categories must not be empty")
     for name, value in categories.items():
         category = require_mapping(value, f"categories.{name}")
-        plan = require_string(category.get("plan"), f"categories.{name}.plan")
-        if not plan.startswith("meta-qcom/qcom-distro/") or not plan.endswith(".yaml"):
-            raise PolicyError(f"categories.{name}.plan must be a meta-qcom qcom-distro YAML path")
         require_positive_integer(
             category.get("test_timeout_minutes"), f"categories.{name}.test_timeout_minutes"
         )
@@ -132,6 +190,12 @@ def validate_policy(policy: dict[str, Any], records: dict[str, dict[str, Any]]) 
         for category in require_string_list(target.get("exclude", []), f"targets.{machine}.exclude"):
             if category not in categories:
                 raise PolicyError(f"targets.{machine}.exclude references unknown category {category}")
+
+    group_rules = require_mapping(policy.get("group_rules", {}), "group_rules")
+    for group_name, prefixes in group_rules.items():
+        if group_name not in categories:
+            raise PolicyError(f"group_rules key {group_name!r} is not a known category")
+        require_string_list(prefixes, f"group_rules.{group_name}")
 
 
 def selected_records(
@@ -263,6 +327,15 @@ def main() -> int:
             image_suites.get(args.image_type),
             f"legacy_suites.{args.build_type}.{args.image_type}",
         )
+        suite_content = fetch_legacy_suite(
+            source["test_definitions_repository"],
+            source["testkit_revision"],
+            legacy_suite,
+        )
+        legacy_suite_b64 = base64.b64encode(suite_content.encode("utf-8")).decode("ascii")
+        group_rules = policy.get("group_rules", {})
+        group_rules_json = json.dumps(group_rules, separators=(",", ":"))
+
         include: list[dict[str, Any]] = []
         target_include: list[dict[str, Any]] = []
         seen: set[tuple[str, str]] = set()
@@ -292,13 +365,14 @@ def main() -> int:
                         "machine": target["machine"],
                         "rootfs": target["rootfs"],
                         "category": category,
-                        "plan": categories[category]["plan"],
                         "legacy_suite": legacy_suite,
+                        "legacy_suite_b64": legacy_suite_b64,
                         "test_timeout_minutes": categories[category]["test_timeout_minutes"],
                         "lava_test_plans_repository": source["repository"],
                         "lava_test_plans_ref": source["revision"],
                         "test_definitions_repository": source["test_definitions_repository"],
                         "testkit_revision": source["testkit_revision"],
+                        "group_rules_json": group_rules_json,
                     }
                 )
         result = {"include": include, "targets": {"include": target_include}}

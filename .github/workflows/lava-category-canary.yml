@@ -77,6 +77,8 @@ jobs:
       matrix: ${{ fromJson(needs.resolve.outputs.matrix) }}
     env:
       DOCKER_IMAGE: ${{ vars.TECH_TEAM_NAMESPACE }}/kmake-image:${{ vars.KMAKE_IMAGE_VERSION }}
+      LAVA_OSS_TOKEN: ${{ secrets.LAVA_OSS_TOKEN }}
+      LAVA_OSS_USER: ${{ secrets.LAVA_OSS_USER }}
     steps:
       - name: Checkout kernel-config
         uses: actions/checkout@v4
@@ -86,14 +88,13 @@ jobs:
         uses: ./.github/actions/lava_category_render
         with:
           category: ${{ matrix.category }}
-          plan: ${{ matrix.plan }}
+          machine: ${{ matrix.machine }}
           device: ${{ matrix.rootfs }}
           rootfs_url: ${{ inputs.rootfs_url }}
-          lava_test_plans_repository: ${{ matrix.lava_test_plans_repository }}
-          lava_test_plans_ref: ${{ matrix.lava_test_plans_ref }}
           testkit_revision: ${{ matrix.testkit_revision }}
           test_definitions_repository: ${{ matrix.test_definitions_repository }}
-          legacy_suite: ${{ matrix.legacy_suite }}
+          legacy_suite_b64: ${{ matrix.legacy_suite_b64 }}
+          group_rules_json: ${{ matrix.group_rules_json }}
           test_timeout_minutes: ${{ matrix.test_timeout_minutes }}
           build_number: ${{ github.run_id }}-${{ github.run_attempt }}
 
@@ -111,127 +112,18 @@ jobs:
           image: ${{ env.DOCKER_IMAGE }}
           registry: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com
 
-      - name: Submit LAVA job
-        id: submit
+      - name: Submit, poll, and fetch LAVA results
+        id: lava
         if: ${{ inputs.submit }}
-        shell: bash
-        env:
-          JOB_PATH: ${{ steps.render.outputs.job_path }}
-          LAVA_TOKEN: ${{ secrets.LAVA_OSS_TOKEN }}
-          LAVA_USER: ${{ secrets.LAVA_OSS_USER }}
-        run: |
-          set -euo pipefail
-          if [ -z "$LAVA_TOKEN" ] || [ -z "$LAVA_USER" ]; then
-            echo "LAVA credentials are unavailable."
-            exit 1
-          fi
-          submit_output="$(docker run -i --rm \
-            --workdir "$GITHUB_WORKSPACE" \
-            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
-            -e LAVA_TOKEN \
-            -e LAVA_USER \
-            -e JOB_PATH \
-            "$DOCKER_IMAGE" \
-            sh -ceu 'lavacli identities add --token "$LAVA_TOKEN" --uri https://lava-oss.qualcomm.com/RPC2 --username "$LAVA_USER" production && lavacli -i production jobs submit "$JOB_PATH"' 2>&1)" || {
-              echo "$submit_output"
-              exit 1
-            }
-          echo "$submit_output"
-          job_id="$(awk '/^[0-9]+$/ { id=$1 } END { print id }' <<< "$submit_output")"
-          if [ -z "$job_id" ]; then
-            echo "LAVA submission did not return a numeric job ID."
-            exit 1
-          fi
-          echo "job_id=$job_id" >> "$GITHUB_OUTPUT"
-          echo "job_url=https://lava-oss.qualcomm.com/scheduler/job/$job_id" >> "$GITHUB_OUTPUT"
-          echo "JOB_ID=$job_id" >> "$GITHUB_ENV"
-
-      - name: Wait for LAVA result
-        id: wait
-        if: ${{ inputs.submit && inputs.wait_for_result && steps.submit.outputs.job_id != '' }}
-        shell: bash
-        env:
-          LAVA_TOKEN: ${{ secrets.LAVA_OSS_TOKEN }}
-          LAVA_USER: ${{ secrets.LAVA_OSS_USER }}
-        run: |
-          set -euo pipefail
-          state=""
-          start_time="$(date +%s)"
-          while [ "$state" != "Finished" ]; do
-            raw="$(docker run -i --rm \
-              --workdir "$RUNNER_TEMP" \
-              -v "$RUNNER_TEMP:$RUNNER_TEMP" \
-              -e LAVA_TOKEN \
-              -e LAVA_USER \
-              -e JOB_ID \
-              "$DOCKER_IMAGE" \
-              sh -ceu 'lavacli identities add --token "$LAVA_TOKEN" --uri https://lava-oss.qualcomm.com/RPC2 --username "$LAVA_USER" production && lavacli -i production jobs show "$JOB_ID"' 2>&1 || true)"
-            elapsed_hours="$(( ($(date +%s) - start_time) / 3600 ))"
-            if [ "$elapsed_hours" -ge 5 ]; then
-              echo "LAVA canary exceeded the five-hour limit."
-              exit 1
-            fi
-            state="$(awk -F ':' 'tolower($1) ~ /^[[:space:]]*state[[:space:]]*$/ { sub(/^[[:space:]]+/, "", $2); print $2 }' <<< "$raw")"
-            if [ -z "$state" ]; then
-              echo "Unable to determine LAVA state; retrying in 30 seconds."
-              sleep 30
-              continue
-            fi
-            echo "Current LAVA state: $state"
-            if [ "$state" != "Finished" ]; then
-              sleep 30
-            fi
-          done
-          health="$(docker run -i --rm \
-            --workdir "$RUNNER_TEMP" \
-            -v "$RUNNER_TEMP:$RUNNER_TEMP" \
-            -e LAVA_TOKEN \
-            -e LAVA_USER \
-            -e JOB_ID \
-            "$DOCKER_IMAGE" \
-            sh -ceu 'lavacli identities add --token "$LAVA_TOKEN" --uri https://lava-oss.qualcomm.com/RPC2 --username "$LAVA_USER" production && lavacli -i production jobs show "$JOB_ID"' \
-            | awk -F ':' 'tolower($1) ~ /^[[:space:]]*health[[:space:]]*$/ { sub(/^[[:space:]]+/, "", $2); print $2 }')"
-          echo "health=$health" >> "$GITHUB_OUTPUT"
-          [ "$health" = "Complete" ]
-
-      - name: Fetch LAVA results
-        if: ${{ inputs.submit && inputs.wait_for_result && steps.submit.outputs.job_id != '' }}
-        shell: bash
-        env:
-          MACHINE: ${{ matrix.machine }}
-          CATEGORY: ${{ matrix.category }}
-          EXPECTED_TESTS: ${{ steps.render.outputs.expected_tests }}
-        run: |
-          set -euo pipefail
-          mkdir -p lava-results
-          curl --fail --silent --show-error \
-            "https://lava-oss.qualcomm.com/api/v0.2/jobs/${JOB_ID}/tests/?limit=500" > results.json
-          suite_ids="$(curl --fail --silent --show-error \
-            "https://lava-oss.qualcomm.com/api/v0.2/jobs/${JOB_ID}/suites/" \
-            | jq -c '[.results[]? | select(.name != "lava") | .id] | unique')"
-          if ! jq -e 'type == "array" and length > 0 and all(.[]; type == "number")' \
-            <<< "$suite_ids" >/dev/null; then
-            echo "Unable to determine category test suites."
-            exit 1
-          fi
-          if ! jq -e 'type == "array" and length > 0 and all(.[]; type == "string" and length > 0)' \
-            <<< "$EXPECTED_TESTS" >/dev/null; then
-            echo "Rendered category job did not provide expected testcase IDs."
-            exit 1
-          fi
-          jq --argjson suite_ids "$suite_ids" --arg category "$CATEGORY" '
-            (if type == "object" and .results then .results else . end)
-            | map(select(.suite as $suite | ($suite_ids | index($suite))))
-            | map(select((.result | type) == "string" and .result != ""))
-            | map({name: .name, result: .result, category: $category})
-          ' results.json > "lava-results/Tests-canary-${MACHINE}-${CATEGORY}.json"
-          if ! jq -e --argjson expected_tests "$EXPECTED_TESTS" '
-            type == "array" and length > 0
-            and (. as $results | all($expected_tests[]; . as $expected | any($results[]; .name == $expected)))
-          ' "lava-results/Tests-canary-${MACHINE}-${CATEGORY}.json" >/dev/null; then
-            echo "LAVA job ${JOB_ID} did not return all expected testcase results."
-            exit 1
-          fi
+        uses: ./.github/actions/lava_submit_and_wait
+        with:
+          job_path: ${{ steps.render.outputs.job_path }}
+          docker_image: ${{ env.DOCKER_IMAGE }}
+          build_type: yocto
+          machine: ${{ matrix.machine }}
+          image_type: ${{ inputs.image_type }}
+          category: ${{ matrix.category }}
+          expected_tests: ${{ steps.render.outputs.expected_tests }}
 
       - name: Upload LAVA result
         if: ${{ always() && inputs.submit && inputs.wait_for_result }}
@@ -245,8 +137,8 @@ jobs:
         if: ${{ always() }}
         shell: bash
         env:
-          JOB_URL: ${{ steps.submit.outputs.job_url }}
-          JOB_HEALTH: ${{ steps.wait.outputs.health }}
+          JOB_URL: ${{ steps.lava.outputs.job_url }}
+          LAVA_SUMMARY: ${{ steps.lava.outputs.summary }}
           TEST_COUNT: ${{ steps.render.outputs.test_count }}
         run: |
           {
@@ -254,14 +146,13 @@ jobs:
             echo
             echo "- Target: \`${{ matrix.machine }}\`"
             echo "- Category: \`${{ matrix.category }}\`"
-            echo "- Plan: \`${{ matrix.plan }}\`"
             echo "- Expected test cases: \`$TEST_COUNT\`"
             if [ -n "$JOB_URL" ]; then
               echo "- LAVA job: [$JOB_URL]($JOB_URL)"
             else
               echo "- LAVA job: not submitted (render-only canary)"
             fi
-            if [ -n "$JOB_HEALTH" ]; then
-              echo "- LAVA health: \`$JOB_HEALTH\`"
+            if [ -n "$LAVA_SUMMARY" ]; then
+              echo "- Result: $LAVA_SUMMARY"
             fi
           } >> "$GITHUB_STEP_SUMMARY"

@@ -1,47 +1,66 @@
 #!/usr/bin/env python3
-"""Render one pinned Yocto legacy-suite LAVA category job without changing testkit."""
+"""Render one LAVA job YAML for a legacy-suite category.
+
+Builds the entire LAVA job structure directly — no lava-test-plans dependency.
+The legacy suite content is supplied pre-fetched as a base64-encoded JSON blob,
+and group rules are supplied as a JSON string from the policy file.
+"""
+
+from __future__ import annotations
 
 import argparse
+import base64
 import json
-import os
 import re
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from urllib.parse import unquote, urlsplit, urlunsplit
 
+# ---------------------------------------------------------------------------
+# Validation patterns
+# ---------------------------------------------------------------------------
 
 IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
-PLAN = re.compile(r"^meta-qcom/qcom-distro/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.yaml$")
-LEGACY_SUITE = re.compile(r"^Runner/plans/[A-Za-z0-9_.-]+\.yaml$")
 SUITE_DIRECTORY = re.compile(
     r"Runner/suites/(?P<path>[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*)"
 )
 SUITE_CHANGE_DIRECTORY = re.compile(
     r"(?:^|\n)\s*cd\s+(?:[\"']?\$REPO_PATH/)?Runner/suites/"
 )
-ARCHIVE_URL = re.compile(
-    r"^https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repository>[A-Za-z0-9_.-]+)"
-    r"/archive/(?P<revision>[0-9a-f]{40})\.tar\.gz$"
-)
 EXPECTED_TESTCASE = re.compile(r"--expected-testcase-id\s+[\"']?([A-Za-z0-9_.-]+)")
 LEGACY_TESTCASE = re.compile(r"--legacy-testcase-id\s+[\"']?([A-Za-z0-9_.-]+)")
-RESULT_FILE = re.compile(r"([A-Za-z0-9_.-]+)\.res")
+RESULT_FILE = re.compile(r'send-to-lava\.sh"\s+"([A-Za-z0-9_.-]+)\.res"')
 
-LEGACY_TEST_BINARIES_URL = "https://storage-lava-hyd.qualcomm.com/Test_binaries.tar.gz"
-LEGACY_TEST_BINARIES_HEADERS = {"Authorization": "LAVA_BASIC_AUTH"}
-LEGACY_ROOTFS_HEADERS = {"QLIAuthorization": "QLI_S3_TOKEN"}
-LEGACY_POSTPROCESS_IMAGE = "ghcr.io/mwasilew/docker-mkbootimage:master"
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
 
+DEPLOY_DOWNLOAD_TIMEOUT_MINUTES = 40
+DEPLOY_FLASHER_TIMEOUT_MINUTES = 20
+BOOT_TIMEOUT_MINUTES = 15
+CONNECTION_TIMEOUT_MINUTES = 2
+FINALIZE_TIMEOUT_SECONDS = 60
+TEST_CHARACTER_DELAY = 10
+
+TEST_BINARIES_URL = "https://storage-lava-hyd.qualcomm.com/Test_binaries.tar.gz"
+TEST_BINARIES_HEADERS = {"Authorization": "LAVA_BASIC_AUTH"}
+ROOTFS_HEADERS = {"QLIAuthorization": "QLI_S3_TOKEN"}
+POSTPROCESS_IMAGE = "ghcr.io/mwasilew/docker-mkbootimage:master"
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
 
 def require_identifier(value: str, name: str) -> str:
+    """Validate that *value* looks like a safe LAVA identifier."""
     if not IDENTIFIER.fullmatch(value):
         raise ValueError(f"{name} must contain only letters, digits, '.', '_', or '-'")
     return value
 
 
 def require_url(value: str, name: str) -> tuple[str, str]:
+    """Validate a rootfs URL and return ``(image_file_name, build_url)``."""
     parsed = urlsplit(value)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc or not parsed.path:
         raise ValueError(f"{name} must be an absolute HTTP(S) URL")
@@ -53,111 +72,48 @@ def require_url(value: str, name: str) -> tuple[str, str]:
     return filename, build_url
 
 
-def write_variables(path: Path, variables: dict[str, str]) -> None:
-    for key, value in variables.items():
-        if "\n" in value or "\r" in value:
-            raise ValueError(f"{key} must not contain a newline")
-    path.write_text("".join(f"{key}={value}\n" for key, value in variables.items()), encoding="utf-8")
-
-
-def yaml_loader(safe: bool = False):
+def yaml_dumper():
+    """Return a ruamel.yaml YAML instance configured for block-style output."""
     try:
         from ruamel.yaml import YAML
-    except ImportError as error:
-        raise ValueError("lava-test-plans dependencies are not installed") from error
-    return YAML(typ="safe") if safe else YAML()
+    except ImportError as exc:
+        raise SystemExit("ruamel.yaml is required but not installed") from exc
+    yaml = YAML()
+    yaml.default_flow_style = False
+    # Prevent line-wrapping that would split URLs across lines.
+    yaml.width = 4096
+    return yaml
 
 
-def test_action(job: dict[str, object]) -> dict[str, object]:
-    actions = job.get("actions", [])
-    if not isinstance(actions, list):
-        raise ValueError("Rendered job has invalid actions")
-    for action in actions:
-        if not isinstance(action, dict):
-            continue
-        test = action.get("test")
-        if isinstance(test, dict):
-            definitions = test.get("definitions")
-            if isinstance(definitions, list) and definitions:
-                return test
-    raise ValueError("Rendered job has no test definitions to use as a source")
-
-
-def test_definition_source(test: dict[str, object]) -> tuple[str, str]:
-    definitions = test.get("definitions")
-    if not isinstance(definitions, list):
-        raise ValueError("Rendered job has invalid test definitions")
-    for definition in definitions:
-        if not isinstance(definition, dict):
-            continue
-        repository = definition.get("repository")
-        if not isinstance(repository, str):
-            continue
-        match = ARCHIVE_URL.fullmatch(repository)
-        if match is None:
-            continue
-        if definition.get("from") != "url":
-            continue
-        repository_url = (
-            f"https://github.com/{match['owner']}/{match['repository']}.git"
-        )
-        return repository_url, match["revision"]
-    raise ValueError("Rendered job has no pinned GitHub test-definition source")
-
-
-def fetch_legacy_suite(
-    repository_url: str, revision: str, legacy_suite: str
-) -> dict[str, object]:
-    environment = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+def yaml_safe_loader():
+    """Return a safe ruamel.yaml loader for untrusted input."""
     try:
-        with tempfile.TemporaryDirectory(prefix="kernel-config-testkit-") as temporary:
-            repository = Path(temporary) / "testkit.git"
-            subprocess.run(
-                ["git", "init", "--bare", str(repository)],
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=30,
-                env=environment,
-            )
-            subprocess.run(
-                ["git", "-C", str(repository), "fetch", "--depth=1", repository_url, revision],
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=90,
-                env=environment,
-            )
-            result = subprocess.run(
-                ["git", "-C", str(repository), "show", f"FETCH_HEAD:{legacy_suite}"],
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=30,
-                env=environment,
-            )
-    except (OSError, subprocess.SubprocessError) as error:
-        raise ValueError(f"Unable to load pinned legacy suite {legacy_suite}: {error}") from error
-
-    suite = yaml_loader(safe=True).load(result.stdout)
-    if not isinstance(suite, dict):
-        raise ValueError(f"Legacy suite {legacy_suite} is not a YAML object")
-    return suite
+        from ruamel.yaml import YAML
+    except ImportError as exc:
+        raise SystemExit("ruamel.yaml is required but not installed") from exc
+    return YAML(typ="safe")
 
 
-def legacy_group(path: str) -> str:
-    if path.startswith("Multimedia/Audio/") or path.startswith("Multimedia/GSTreamer/Audio/"):
-        return "audio"
-    if path == "Multimedia/DSP_AudioPD":
-        return "audio"
-    if path.startswith("Multimedia/Video/") or path.startswith("Multimedia/GSTreamer/Video/"):
-        return "video"
-    if path.startswith("Multimedia/Display/") or path.startswith("Multimedia/Graphics/"):
-        return "display"
+# ---------------------------------------------------------------------------
+# Legacy-suite splitting
+# ---------------------------------------------------------------------------
+
+def legacy_group(path: str, group_rules: dict[str, list[str]]) -> str:
+    """Return the category group for a suite *path* using *group_rules*.
+
+    ``group_rules`` maps category names (e.g. ``"audio"``) to a list of
+    path prefixes.  The first matching rule wins; unmatched paths are
+    assigned to ``"rest"``.
+    """
+    for group_name, prefixes in group_rules.items():
+        for prefix in prefixes:
+            if path.startswith(prefix) or path == prefix.rstrip("/"):
+                return group_name
     return "rest"
 
 
 def legacy_testcase_id(commands: list[str], suite_path: str) -> str:
+    """Extract the testcase ID from a block of suite commands."""
     command_text = "\n".join(commands)
     expected = EXPECTED_TESTCASE.search(command_text)
     if expected is not None:
@@ -172,6 +128,10 @@ def legacy_testcase_id(commands: list[str], suite_path: str) -> str:
 
 
 def legacy_blocks(suite: dict[str, object]) -> tuple[list[str], list[tuple[str, list[str]]]]:
+    """Split a legacy suite into a preamble and per-directory blocks.
+
+    Returns ``(preamble, [(suite_path, commands), ...])``.
+    """
     run = suite.get("run")
     if not isinstance(run, dict):
         raise ValueError("Legacy suite has no run section")
@@ -204,10 +164,28 @@ def legacy_blocks(suite: dict[str, object]) -> tuple[list[str], list[tuple[str, 
 def legacy_inline_definition(
     suite: dict[str, object],
     category: str,
-    repository_url: str,
+    test_definitions_repository: str,
     testkit_revision: str,
-    revision: str,
+    testkit_pinned_sha: str,
+    group_rules: dict[str, list[str]],
 ) -> dict[str, object]:
+    """Build a single LAVA inline test definition for *category*.
+
+    Parameters
+    ----------
+    suite:
+        Parsed legacy suite YAML (must contain ``metadata`` and ``run``).
+    category:
+        Test category to filter blocks for (e.g. ``"video"``).
+    test_definitions_repository:
+        Git clone URL for the testkit repository.
+    testkit_revision:
+        Human-readable branch/tag name (e.g. ``"testkit-2026.12.02"``).
+    testkit_pinned_sha:
+        Full 40-hex-char SHA that *testkit_revision* resolved to.
+    group_rules:
+        Mapping from category name to list of suite-path prefixes.
+    """
     metadata = suite.get("metadata")
     if not isinstance(metadata, dict):
         raise ValueError("Legacy suite has invalid metadata")
@@ -216,7 +194,7 @@ def legacy_inline_definition(
     expected_tests: list[str] = []
     selected_steps: list[str] = []
     for suite_path, commands in blocks:
-        if legacy_group(suite_path) != category:
+        if legacy_group(suite_path, group_rules) != category:
             continue
         testcase_id = legacy_testcase_id(commands, suite_path)
         if testcase_id in expected_tests:
@@ -227,21 +205,25 @@ def legacy_inline_definition(
     if not selected_steps:
         raise ValueError(f"Legacy suite has no {category} test definitions")
 
-    # The inline definition starts in its own LAVA overlay directory. Clone the
-    # pinned testkit there, then retain the legacy suite commands verbatim.
+    # Strip the original REPO_PATH setup — we provide our own.
     rewritten_preamble = [
         step
         for step in preamble
-        if step.strip() not in {"REPO_PATH=\"$PWD\"", "REPO_PATH=$(pwd)", "export REPO_PATH"}
+        if step.strip() not in {
+            'REPO_PATH="$PWD"',
+            "REPO_PATH=$(pwd)",
+            "export REPO_PATH",
+        }
     ]
     inline_metadata = dict(metadata)
     inline_metadata["name"] = f"legacy-{category}"
+
     inline_steps = [
         'REPO_PATH="$PWD/testkit"',
         "export REPO_PATH",
-        'actual_testkit_revision="$(git -C \"$REPO_PATH\" rev-parse HEAD)"',
+        'actual_testkit_revision="$(git -C \\"$REPO_PATH\\" rev-parse HEAD)"',
         (
-            f'[ "$actual_testkit_revision" = "{revision}" ] || '
+            f'[ "$actual_testkit_revision" = "{testkit_pinned_sha}" ] || '
             '{ echo "Unexpected qcom-linux-testkit revision: $actual_testkit_revision" >&2; exit 1; }'
         ),
         *rewritten_preamble,
@@ -257,7 +239,7 @@ def legacy_inline_definition(
             "install": {
                 "git-repos": [
                     {
-                        "url": repository_url,
+                        "url": test_definitions_repository,
                         "branch": testkit_revision,
                         "destination": "testkit",
                     }
@@ -268,146 +250,143 @@ def legacy_inline_definition(
     }
 
 
-def replace_qdl_deployment(job: dict[str, object], image_file_name: str) -> int:
-    actions = job.get("actions")
-    if not isinstance(actions, list):
-        raise ValueError("Rendered job has invalid actions")
+# ---------------------------------------------------------------------------
+# Job assembly
+# ---------------------------------------------------------------------------
 
-    qdl_deployments = [
-        action.get("deploy")
-        for action in actions
-        if isinstance(action, dict)
-        and isinstance(action.get("deploy"), dict)
-        and action["deploy"].get("to") == "qdl"
-    ]
-    if len(qdl_deployments) != 1:
-        raise ValueError("Legacy deployment requires one qdl deployment")
+def build_job(
+    *,
+    machine: str,
+    category: str,
+    build_number: str,
+    rootfs_url: str,
+    image_file_name: str,
+    build_url: str,
+    test_timeout_minutes: int,
+    lava_job_priority: int,
+    pr_url: str,
+    pr_number: str,
+    workflow_url: str,
+    workflow_run_id: str,
+    workflow_run_attempt: str,
+    test_definition: dict[str, object],
+) -> dict[str, object]:
+    """Construct the complete LAVA job dict.
 
-    qdl_deployment = qdl_deployments[0]
-    qcomflash = qdl_deployment.get("qcomflash")
-    if not isinstance(qcomflash, dict):
-        raise ValueError("QDL deployment has no qcomflash configuration")
-    rootfs_url = qcomflash.get("url")
-    if not isinstance(rootfs_url, str):
-        raise ValueError("QDL deployment has invalid qcomflash URL")
-    rootfs_headers = qcomflash.get("headers")
-    if rootfs_headers is not None and not isinstance(rootfs_headers, dict):
-        raise ValueError("QDL deployment has invalid qcomflash headers")
-    deploy_timeout = qdl_deployment.get("timeout")
-    if not isinstance(deploy_timeout, dict) or not isinstance(deploy_timeout.get("minutes"), int):
-        raise ValueError("QDL deployment has invalid timeout")
-    device_type = job.get("device_type")
-    if not isinstance(device_type, str):
-        raise ValueError("Rendered job has invalid device type")
+    The returned dict can be serialised directly to YAML.
+    """
+    deploy_total = DEPLOY_DOWNLOAD_TIMEOUT_MINUTES + DEPLOY_FLASHER_TIMEOUT_MINUTES
+    job_timeout = deploy_total + BOOT_TIMEOUT_MINUTES + test_timeout_minutes
 
-    image: dict[str, object] = {
-        "url": rootfs_url,
-        # Preserve the authentication used by the proven legacy flasher jobs.
-        "headers": dict(LEGACY_ROOTFS_HEADERS),
-    }
-    if rootfs_headers:
-        image["headers"].update(rootfs_headers)
-    download_deployment = {
-        "deploy": {
-            "images": {
-                "image": image,
-                "test": {
-                    "url": LEGACY_TEST_BINARIES_URL,
-                    "headers": dict(LEGACY_TEST_BINARIES_HEADERS),
+    job: dict[str, object] = {
+        "timeouts": {
+            "job": {"minutes": job_timeout},
+            "connection": {"minutes": CONNECTION_TIMEOUT_MINUTES},
+            "actions": {
+                "finalize": {"seconds": FINALIZE_TIMEOUT_SECONDS},
+            },
+        },
+        "context": {
+            "test_character_delay": TEST_CHARACTER_DELAY,
+        },
+        "device_type": machine,
+        "job_name": f"kernel-config-qcom-distro-{build_number}-{category}",
+        "priority": lava_job_priority,
+        "visibility": "public",
+        "metadata": {
+            "path": "projects/meta-qcom/",
+            "build-url": build_url,
+            "pr-url": pr_url,
+            "pr-number": pr_number,
+            "gh-workflow-url": workflow_url,
+            "gh-workflow-run-id": workflow_run_id,
+            "gh-workflow-run-attempt": workflow_run_attempt,
+        },
+        "actions": [
+            # -- downloads deployment --
+            {
+                "deploy": {
+                    "images": {
+                        "image": {
+                            "url": rootfs_url,
+                            "headers": dict(ROOTFS_HEADERS),
+                        },
+                        "test": {
+                            "url": TEST_BINARIES_URL,
+                            "headers": dict(TEST_BINARIES_HEADERS),
+                        },
+                    },
+                    "postprocess": {
+                        "docker": {
+                            "image": POSTPROCESS_IMAGE,
+                            "steps": [
+                                "export IMAGE_PATH=$PWD",
+                                "cp overlay*.tar.gz overlay.tar.gz",
+                                "mkdir overlay_root",
+                                "tar -xzvf overlay.tar.gz -C overlay_root",
+                                "tar -xzvf Test_binaries.tar.gz -C overlay_root",
+                                "tar -cvzf overlay.tar.gz -C overlay_root .",
+                                'echo "OVERLAY=overlay.tar.gz" >> $IMAGE_PATH/flash.settings',
+                                'echo "OVERLAY_PATH=/" >> $IMAGE_PATH/flash.settings',
+                                'echo "ROOTFS_IMAGE=rootfs.img" >> $IMAGE_PATH/flash.settings',
+                                f'echo "DEVICE_TYPE={machine}" >> $IMAGE_PATH/flash.settings',
+                                'echo "PORT=0" >> $IMAGE_PATH/flash.settings',
+                                "cat $IMAGE_PATH/flash.settings",
+                            ],
+                        },
+                    },
+                    "timeout": {"minutes": DEPLOY_DOWNLOAD_TIMEOUT_MINUTES},
+                    "to": "downloads",
                 },
             },
-            "postprocess": {
-                "docker": {
-                    "image": LEGACY_POSTPROCESS_IMAGE,
-                    "steps": [
-                        "export IMAGE_PATH=$PWD",
-                        "cp overlay*.tar.gz overlay.tar.gz",
-                        "mkdir overlay_root",
-                        "tar -xzvf overlay.tar.gz -C overlay_root",
-                        "tar -xzvf Test_binaries.tar.gz -C overlay_root",
-                        "tar -cvzf overlay.tar.gz -C overlay_root .",
-                        'echo "OVERLAY=overlay.tar.gz" >> $IMAGE_PATH/flash.settings',
-                        'echo "OVERLAY_PATH=/" >> $IMAGE_PATH/flash.settings',
-                        'echo "ROOTFS_IMAGE=rootfs.img" >> $IMAGE_PATH/flash.settings',
-                        f'echo "DEVICE_TYPE={device_type}" >> $IMAGE_PATH/flash.settings',
-                        'echo "PORT=0" >> $IMAGE_PATH/flash.settings',
-                        "cat $IMAGE_PATH/flash.settings",
+            # -- flasher deployment --
+            {
+                "deploy": {
+                    "images": {
+                        "image": {"url": f"downloads://{image_file_name}"},
+                        "overlay": {"url": "downloads://overlay.tar.gz"},
+                        "settings": {"url": "downloads://flash.settings"},
+                    },
+                    "timeout": {"minutes": DEPLOY_FLASHER_TIMEOUT_MINUTES},
+                    "to": "flasher",
+                },
+            },
+            # -- boot --
+            {
+                "boot": {
+                    "auto_login": {
+                        "login_prompt": "login:",
+                        "username": "root",
+                        "password_prompt": "Password",
+                        "password": "oelinux123",
+                    },
+                    "prompts": [
+                        f"root@{machine}",
+                        r"root@(.*):[/~]#",
                     ],
-                }
+                    "timeout": {"minutes": BOOT_TIMEOUT_MINUTES},
+                    "method": "minimal",
+                },
             },
-            "timeout": dict(deploy_timeout),
-            "to": "downloads",
-        }
-    }
-    flasher_deployment = {
-        "deploy": {
-            "images": {
-                "image": {"url": f"downloads://{image_file_name}"},
-                "overlay": {"url": "downloads://overlay.tar.gz"},
-                "settings": {"url": "downloads://flash.settings"},
+            # -- test --
+            {
+                "test": {
+                    "timeout": {"minutes": test_timeout_minutes},
+                    "definitions": [test_definition],
+                },
             },
-            "timeout": {"minutes": 20},
-            "to": "flasher",
-        }
+        ],
     }
-
-    rewritten_actions: list[object] = []
-    for action in actions:
-        if isinstance(action, dict) and action.get("deploy") is qdl_deployment:
-            rewritten_actions.extend((download_deployment, flasher_deployment))
-            continue
-        boot = action.get("boot") if isinstance(action, dict) else None
-        if isinstance(boot, dict) and boot.get("method") == "qdl":
-            continue
-        rewritten_actions.append(action)
-    job["actions"] = rewritten_actions
-    return deploy_timeout["minutes"] + 20
+    return job
 
 
-def replace_test_definitions(
-    job_path: Path,
-    legacy_suite: str,
-    category: str,
-    test_timeout_minutes: int,
-    testkit_revision: str,
-    image_file_name: str,
-) -> None:
-    yaml = yaml_loader()
-    with job_path.open(encoding="utf-8") as source_file:
-        job = yaml.load(source_file)
-    if not isinstance(job, dict):
-        raise ValueError(f"Rendered job {job_path} is not a YAML object")
-
-    test = test_action(job)
-    repository_url, revision = test_definition_source(test)
-    suite = fetch_legacy_suite(repository_url, revision, legacy_suite)
-    test["definitions"] = [
-        legacy_inline_definition(
-            suite, category, repository_url, testkit_revision, revision
-        )
-    ]
-    test["timeout"] = {"minutes": test_timeout_minutes}
-    fixed_timeout = replace_qdl_deployment(job, image_file_name)
-
-    timeouts = job.get("timeouts")
-    if not isinstance(timeouts, dict):
-        raise ValueError("Rendered job has invalid timeouts")
-    timeouts["job"] = {"minutes": fixed_timeout + test_timeout_minutes}
-
-    job_name = job.get("job_name")
-    if isinstance(job_name, str):
-        job["job_name"] = f"{job_name}-{category}"
-
-    with job_path.open("w", encoding="utf-8") as destination:
-        yaml.dump(job, destination)
-
+# ---------------------------------------------------------------------------
+# Post-render validation (also used by the caller workflow)
+# ---------------------------------------------------------------------------
 
 def test_definitions(job_path: Path) -> tuple[int, list[str]]:
-    try:
-        yaml = yaml_loader(safe=True)
-    except ValueError:
-        raise
-
+    """Read a rendered job YAML and return ``(count, expected_tests)``."""
+    yaml = yaml_safe_loader()
     job = yaml.load(job_path)
     if not isinstance(job, dict):
         raise ValueError(f"Rendered job {job_path} is not a YAML object")
@@ -428,7 +407,7 @@ def test_definitions(job_path: Path) -> tuple[int, list[str]]:
             expected = definition.get("expected")
             if not isinstance(expected, list) or not expected:
                 expected = [name]
-            if any(not isinstance(test, str) or not test for test in expected):
+            if any(not isinstance(t, str) or not t for t in expected):
                 raise ValueError(f"Rendered job {job_path} has an invalid expected testcase")
             expected_tests.extend(expected)
     if len(set(expected_tests)) != len(expected_tests):
@@ -436,38 +415,56 @@ def test_definitions(job_path: Path) -> tuple[int, list[str]]:
     return len(expected_tests), expected_tests
 
 
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--plan", required=True)
-    parser.add_argument("--device", required=True)
-    parser.add_argument("--category", required=True)
-    parser.add_argument("--legacy-suite", required=True)
-    parser.add_argument("--test-timeout-minutes", type=int, required=True)
-    parser.add_argument("--rootfs-url", required=True)
-    parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--manifest", type=Path, required=True)
-    parser.add_argument("--build-number", required=True)
-    parser.add_argument("--testkit-revision", required=True)
-    parser.add_argument(
-        "--test-definitions-repository",
-        default="https://github.com/qualcomm-linux/qcom-linux-testkit.git",
+    parser = argparse.ArgumentParser(
+        description="Render one LAVA job YAML for a legacy-suite category."
     )
+    parser.add_argument("--category", required=True,
+                        help="Test category to render (e.g. video, audio, display, rest)")
+    parser.add_argument("--device", required=True,
+                        help="Rootfs device descriptor name (e.g. rb3gen2-core-kit)")
+    parser.add_argument("--machine", required=True,
+                        help="LAVA device_type (e.g. qcs6490-rb3gen2)")
+    parser.add_argument("--rootfs-url", required=True,
+                        help="Full URL to the .rootfs.qcomflash.tar.gz image")
+    parser.add_argument("--output-dir", type=Path, required=True,
+                        help="Directory to write the rendered job YAML into")
+    parser.add_argument("--manifest", type=Path, required=True,
+                        help="Path to write the JSON manifest for downstream steps")
+    parser.add_argument("--build-number", required=True,
+                        help="CI build number for the LAVA job name")
+    parser.add_argument("--testkit-revision", required=True,
+                        help="Branch or tag name of qcom-linux-testkit (e.g. testkit-2026.12.02)")
+    parser.add_argument("--testkit-pinned-sha", default="",
+                        help="Full 40-char SHA that testkit-revision resolves to "
+                             "(included in the verification guard)")
+    parser.add_argument("--test-definitions-repository",
+                        default="https://github.com/qualcomm-linux/qcom-linux-testkit.git",
+                        help="Git clone URL for the testkit repository")
+    parser.add_argument("--test-timeout-minutes", type=int, required=True,
+                        help="Timeout in minutes for the test action")
+    parser.add_argument("--legacy-suite-json-b64", required=True,
+                        help="Base64-encoded JSON of the pre-fetched legacy suite")
+    parser.add_argument("--group-rules-json", required=True,
+                        help="JSON string of group rules (category → prefix list)")
     parser.add_argument("--branch", default="")
     parser.add_argument("--pr-number", default="")
     parser.add_argument("--pr-url", default="")
     parser.add_argument("--workflow-url", default="")
     parser.add_argument("--workflow-run-id", default="")
     parser.add_argument("--workflow-run-attempt", default="")
-    parser.add_argument("--lava-job-priority", default="50")
+    parser.add_argument("--lava-job-priority", type=int, default=50)
     args = parser.parse_args()
 
     try:
-        if not PLAN.fullmatch(args.plan):
-            raise ValueError("plan must be a meta-qcom/qcom-distro YAML path")
-        if not LEGACY_SUITE.fullmatch(args.legacy_suite):
-            raise ValueError("legacy-suite must be a Runner/plans YAML path")
-        device = require_identifier(args.device, "device")
+        # -- validate inputs -------------------------------------------------
         category = require_identifier(args.category, "category")
+        _device = require_identifier(args.device, "device")  # validated but only for manifest
+        machine = require_identifier(args.machine, "machine")
         testkit_revision = require_identifier(args.testkit_revision, "testkit-revision")
         image_file_name, build_url = require_url(args.rootfs_url, "rootfs-url")
         if not args.build_number:
@@ -475,83 +472,84 @@ def main() -> int:
         if args.test_timeout_minutes <= 0:
             raise ValueError("test-timeout-minutes must be positive")
 
-        args.output_dir.mkdir(parents=True, exist_ok=True)
-        variables_path = args.output_dir / "variables.ini"
-        variables = {
-            "PROJECT_NAME": "kernel-config",
-            "PROJECT": "projects/meta-qcom/",
-            "OS_INFO": "qcom-distro",
-            "LAVA_JOB_PRIORITY": args.lava_job_priority,
-            "BUILD_NUMBER": args.build_number,
-            "BUILD_URL": build_url,
-            "BUILD_DOWNLOAD_URL": f"{build_url.rstrip('/')}/",
-            "ROOTFS_URL": args.rootfs_url,
-            "IMAGE_FILE_NAME": image_file_name,
-            "TEST_DEFINITIONS_REPOSITORY": args.test_definitions_repository,
-            "TEST_DEFINITIONS_REVISION": args.testkit_revision,
-            "AUTO_LOGIN_PASSWORD_PROMPT": "Password",
-            "AUTO_LOGIN_PASSWORD": "oelinux123",
-        }
-        optional_variables = {
-            "KERNEL_BRANCH": args.branch,
-            "PR_NUMBER": args.pr_number,
-            "PR_URL": args.pr_url,
-            "GITHUB_WORKFLOW_URL": args.workflow_url,
-            "GITHUB_WORKFLOW_RUN_ID": args.workflow_run_id,
-            "GITHUB_WORKFLOW_RUN_ATTEMPT": args.workflow_run_attempt,
-        }
-        variables.update({key: value for key, value in optional_variables.items() if value})
-        write_variables(variables_path, variables)
+        # -- decode the pre-fetched legacy suite -----------------------------
+        try:
+            suite_yaml = base64.b64decode(args.legacy_suite_json_b64).decode("utf-8")
+            suite: dict[str, object] = yaml_safe_loader().load(suite_yaml)
+        except Exception as exc:
+            raise ValueError(f"Unable to decode --legacy-suite-json-b64: {exc}") from exc
+        if not isinstance(suite, dict):
+            raise ValueError("Decoded legacy suite is not a YAML object")
 
-        device_template = f"projects/meta-qcom/devices/{device}"
-        command = [
-            sys.executable,
-            "-m",
-            "lava_test_plans",
-            "--dry-run",
-            "--variables",
-            str(variables_path),
-            "--test-case",
-            args.plan,
-            "--device-type",
-            device_template,
-            "--dry-run-path",
-            str(args.output_dir),
-        ]
-        subprocess.run(command, check=True)
+        # -- decode group rules ----------------------------------------------
+        try:
+            group_rules: dict[str, list[str]] = json.loads(args.group_rules_json)
+        except Exception as exc:
+            raise ValueError(f"Unable to parse --group-rules-json: {exc}") from exc
+        if not isinstance(group_rules, dict):
+            raise ValueError("Group rules must be a JSON object")
 
-        candidates = sorted(args.output_dir.rglob(Path(args.plan).name))
-        if len(candidates) != 1:
-            raise ValueError(
-                f"Expected one rendered {Path(args.plan).name} job, found {len(candidates)}"
-            )
-        replace_test_definitions(
-            candidates[0],
-            args.legacy_suite,
+        # -- resolve pinned SHA (may be empty if caller didn't supply it) ----
+        testkit_pinned_sha = args.testkit_pinned_sha or ""
+        if testkit_pinned_sha and not re.fullmatch(r"[0-9a-f]{40}", testkit_pinned_sha):
+            raise ValueError("testkit-pinned-sha must be a 40-character lowercase hex string")
+
+        # -- build the inline test definition --------------------------------
+        test_def = legacy_inline_definition(
+            suite,
             category,
-            args.test_timeout_minutes,
+            args.test_definitions_repository,
             testkit_revision,
-            image_file_name,
+            testkit_pinned_sha,
+            group_rules,
         )
-        test_count, expected_tests = test_definitions(candidates[0])
+
+        # -- assemble the full job -------------------------------------------
+        job = build_job(
+            machine=machine,
+            category=category,
+            build_number=args.build_number,
+            rootfs_url=args.rootfs_url,
+            image_file_name=image_file_name,
+            build_url=build_url,
+            test_timeout_minutes=args.test_timeout_minutes,
+            lava_job_priority=args.lava_job_priority,
+            pr_url=args.pr_url,
+            pr_number=args.pr_number,
+            workflow_url=args.workflow_url,
+            workflow_run_id=args.workflow_run_id,
+            workflow_run_attempt=args.workflow_run_attempt,
+            test_definition=test_def,
+        )
+
+        # -- write the job YAML ----------------------------------------------
+        args.output_dir.mkdir(parents=True, exist_ok=True)
+        job_path = args.output_dir / f"{category}.yaml"
+        yaml = yaml_dumper()
+        with job_path.open("w", encoding="utf-8") as fh:
+            yaml.dump(job, fh)
+
+        # -- validate what we wrote ------------------------------------------
+        test_count, expected_tests = test_definitions(job_path)
         if test_count == 0:
             raise ValueError(
-                f"Rendered category {category} for {device} has no legacy testcases"
+                f"Rendered category {category} for {machine} has no legacy testcases"
             )
 
+        # -- write the manifest for downstream steps -------------------------
         manifest = {
             "category": category,
-            "device": device,
-            "job_path": str(candidates[0].resolve()),
-            "plan": args.plan,
-            "legacy_suite": args.legacy_suite,
+            "device": _device,
+            "machine": machine,
+            "job_path": str(job_path.resolve()),
             "test_count": test_count,
             "expected_tests": expected_tests,
         }
         args.manifest.parent.mkdir(parents=True, exist_ok=True)
         args.manifest.write_text(json.dumps(manifest), encoding="utf-8")
         return 0
-    except (ValueError, subprocess.CalledProcessError) as error:
+
+    except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
 

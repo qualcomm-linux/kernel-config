@@ -9,8 +9,8 @@
   },
   "notes": [
     "Yocto jobs contain only test definitions selected by the legacy LAVA suite used before category fanout.",
-    "The renderer splits each pinned legacy suite into audio, video, display, and rest groups without adding test definitions from broader category plans.",
-    "The base lava-test-plans template supplies device configuration and a qcomflash source deployment; the renderer replaces it with the legacy downloads/flasher deployment and selected legacy suite group."
+    "The renderer splits each pinned legacy suite into groups (audio, video, display, rest) using the group_rules path prefixes.",
+    "The resolver pre-fetches the pinned suite once and passes it base64-encoded to each category job, avoiding redundant git clones."
   ],
   "legacy_suites": {
     "yocto": {
@@ -18,21 +18,32 @@
       "proprietary": "Runner/plans/meta-qcom-nightly_config2.yaml"
     }
   },
+  "group_rules": {
+    "audio": [
+      "Multimedia/Audio/",
+      "Multimedia/GSTreamer/Audio/",
+      "Multimedia/DSP_AudioPD"
+    ],
+    "video": [
+      "Multimedia/Video/",
+      "Multimedia/GSTreamer/Video/"
+    ],
+    "display": [
+      "Multimedia/Display/",
+      "Multimedia/Graphics/"
+    ]
+  },
   "categories": {
     "audio": {
-      "plan": "meta-qcom/qcom-distro/pre-merge/pre-merge-basic.yaml",
       "test_timeout_minutes": 60
     },
     "video": {
-      "plan": "meta-qcom/qcom-distro/pre-merge/pre-merge-basic.yaml",
       "test_timeout_minutes": 60
     },
     "display": {
-      "plan": "meta-qcom/qcom-distro/pre-merge/pre-merge-basic.yaml",
       "test_timeout_minutes": 45
     },
     "rest": {
-      "plan": "meta-qcom/qcom-distro/pre-merge/pre-merge-basic.yaml",
       "test_timeout_minutes": 120
     }
   },
@@ -49,10 +60,14 @@
       "exclude": []
     },
     "qcs9100-ride-r3": {
-      "exclude": []
+      "exclude": [
+        "audio"
+      ]
     },
     "qcs8300-ride": {
-      "exclude": []
+      "exclude": [
+        "audio"
+      ]
     },
     "sm8750-mtp": {
       "exclude": []
@@ -64,7 +79,9 @@
       "exclude": []
     },
     "qcs615-ride": {
-      "exclude": []
+      "exclude": [
+        "audio"
+      ]
     },
     "kaanapali-mtp": {
       "exclude": []

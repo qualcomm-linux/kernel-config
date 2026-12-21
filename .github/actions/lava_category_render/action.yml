@@ -1,24 +1,18 @@
 name: Render Yocto LAVA category job
-description: Render one grouped Yocto legacy LAVA suite job from a qcomflash archive.
+description: Render one grouped Yocto legacy LAVA suite job directly (no lava-test-plans dependency).
 
 inputs:
   category:
     description: Yocto legacy suite group name from ci/LAVA_TEST_CATEGORIES.json
     required: true
-  plan:
-    description: lava-test-plans deployment template path
+  machine:
+    description: LAVA device_type (e.g. qcs6490-rb3gen2)
     required: true
   device:
-    description: meta-qcom lava-test-plans device descriptor
+    description: Rootfs device descriptor name (e.g. rb3gen2-core-kit)
     required: true
   rootfs_url:
     description: Exact qcomflash archive URL for the target
-    required: true
-  lava_test_plans_repository:
-    description: Git repository containing lava-test-plans
-    required: true
-  lava_test_plans_ref:
-    description: Immutable lava-test-plans revision
     required: true
   testkit_revision:
     description: qcom-linux-testkit revision used by the rendered job
@@ -26,8 +20,11 @@ inputs:
   test_definitions_repository:
     description: qcom-linux-testkit repository URL
     required: true
-  legacy_suite:
-    description: Pinned Yocto qcom-linux-testkit Runner/plans suite to split
+  legacy_suite_b64:
+    description: Base64-encoded YAML of the pre-fetched legacy suite
+    required: true
+  group_rules_json:
+    description: JSON string of group rules (category to prefix list)
     required: true
   test_timeout_minutes:
     description: LAVA test action timeout for this legacy suite group
@@ -67,50 +64,34 @@ runs:
       with:
         python-version: "3.11"
 
-    - name: Install pinned lava-test-plans
+    - name: Install ruamel.yaml
       shell: bash
-      env:
-        LAVA_TEST_PLANS_REPOSITORY: ${{ inputs.lava_test_plans_repository }}
-        LAVA_TEST_PLANS_REF: ${{ inputs.lava_test_plans_ref }}
-      run: |
-        set -euo pipefail
-        case "$LAVA_TEST_PLANS_REPOSITORY" in
-          https://github.com/*) ;;
-          *)
-            echo "lava-test-plans must be installed from an HTTPS GitHub repository."
-            exit 1
-            ;;
-        esac
-        python3 -m pip install --disable-pip-version-check --no-input \
-          "git+${LAVA_TEST_PLANS_REPOSITORY}@${LAVA_TEST_PLANS_REF}"
+      run: pip install --disable-pip-version-check --no-input ruamel.yaml
 
     - name: Render category job
       id: render
       shell: bash
       env:
         CATEGORY: ${{ inputs.category }}
-        PLAN: ${{ inputs.plan }}
-        LEGACY_SUITE: ${{ inputs.legacy_suite }}
-        TEST_TIMEOUT_MINUTES: ${{ inputs.test_timeout_minutes }}
+        MACHINE: ${{ inputs.machine }}
         DEVICE: ${{ inputs.device }}
         ROOTFS_URL: ${{ inputs.rootfs_url }}
         BUILD_NUMBER: ${{ inputs.build_number }}
         TESTKIT_REVISION: ${{ inputs.testkit_revision }}
         TEST_DEFINITIONS_REPOSITORY: ${{ inputs.test_definitions_repository }}
+        LEGACY_SUITE_B64: ${{ inputs.legacy_suite_b64 }}
+        GROUP_RULES_JSON: ${{ inputs.group_rules_json }}
+        TEST_TIMEOUT_MINUTES: ${{ inputs.test_timeout_minutes }}
         BRANCH: ${{ inputs.branch }}
         PR_NUMBER: ${{ inputs.pr_number }}
         PR_URL: ${{ inputs.pr_url }}
       run: |
         set -euo pipefail
-        # The submission container mounts GITHUB_WORKSPACE, so keep the rendered
-        # job there instead of in RUNNER_TEMP.
         output_dir="${GITHUB_WORKSPACE}/lava-category-jobs/${CATEGORY}"
         manifest="${output_dir}/manifest.json"
         python3 "${GITHUB_WORKSPACE}/.github/scripts/render_lava_category.py" \
           --category "$CATEGORY" \
-          --plan "$PLAN" \
-          --legacy-suite "$LEGACY_SUITE" \
-          --test-timeout-minutes "$TEST_TIMEOUT_MINUTES" \
+          --machine "$MACHINE" \
           --device "$DEVICE" \
           --rootfs-url "$ROOTFS_URL" \
           --output-dir "$output_dir" \
@@ -118,6 +99,9 @@ runs:
           --build-number "$BUILD_NUMBER" \
           --testkit-revision "$TESTKIT_REVISION" \
           --test-definitions-repository "$TEST_DEFINITIONS_REPOSITORY" \
+          --legacy-suite-json-b64 "$LEGACY_SUITE_B64" \
+          --group-rules-json "$GROUP_RULES_JSON" \
+          --test-timeout-minutes "$TEST_TIMEOUT_MINUTES" \
           --branch "$BRANCH" \
           --pr-number "$PR_NUMBER" \
           --pr-url "$PR_URL" \
