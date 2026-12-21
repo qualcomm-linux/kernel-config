@@ -1,5 +1,5 @@
 name: _test
-description: Run category-specific LAVA tests
+description: Run KBDEV LAVA tests and category-specific Yocto LAVA tests
 
 on:
   workflow_call:
@@ -35,7 +35,7 @@ on:
         required: true
 
       flash_type:
-        description: Flash method; category jobs support qdl only
+        description: Flash method; Yocto category jobs require a qdl/qcomflash archive and deploy it with the legacy flasher
         type: string
         required: true
 
@@ -51,8 +51,214 @@ on:
         default: multimedia
 
 jobs:
+  test:
+    name: Test ${{ matrix.rootfs_matrix.machine }} ${{ inputs.image_type }}
+    if: ${{ inputs.build_type == 'kbdev' }}
+    runs-on:
+      group: GHA-Kernel-SelfHosted-RG
+      labels: [self-hosted, kernel-prd-u2404-x64-large-od-ephem]
+    strategy:
+      fail-fast: false
+      matrix:
+        rootfs_matrix: ${{ fromJson(inputs.rootfs_matrix) }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Pull docker image
+        uses: qualcomm-linux/kernel-config/.github/actions/pull_docker_image@main
+        with:
+          image: ${{ inputs.docker_image }}
+          registry: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com
+
+      - name: Download artifact URLs
+        uses: actions/download-artifact@v4
+        with:
+          name: artifact_urls.json
+          merge-multiple: true
+          path: ${{ github.workspace }}
+
+      - name: Clone lava job render scripts
+        run: cd .. && git clone https://github.com/qualcomm-linux/job_render
+
+      - name: Decide flash type
+        id: flash
+        shell: bash
+        run: |
+          if [ -n "${{ inputs.flash_type }}" ]; then
+            echo "flash_type=${{ inputs.flash_type }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "flash_type=${{ matrix.rootfs_matrix.flash_type }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create LAVA job definition
+        uses: qualcomm-linux/kernel-config/.github/actions/lava_job_render@main
+        id: create_job_definition
+        with:
+          docker_image: ${{ inputs.docker_image }}
+          kernel_version: ${{ inputs.kernel_version }}
+          commit_SHA: ${{ inputs.commit_SHA }}
+          branch: ${{ inputs.branch }}
+          pr_number: ${{ inputs.pr_number }}
+          flash_type: ${{ steps.flash.outputs.flash_type }}
+          build_type: ${{ inputs.build_type }}
+          image_type: ${{ inputs.image_type }}
+        env:
+          FIRMWARE: ${{ matrix.rootfs_matrix.firmwareid }}
+          MACHINE: ${{ matrix.rootfs_matrix.machine }}
+          LAVA_NAME: ${{ matrix.rootfs_matrix.lavaname }}
+          rootfs: ${{ matrix.rootfs_matrix.rootfs }}
+
+      - name: Submit LAVA job
+        id: submit_job
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd ../job_render
+          submit_output="$(docker run -i --rm --workdir="$PWD" -v "$(dirname "$PWD")":"$(dirname "$PWD")" ${{ inputs.docker_image }} sh -c "lavacli identities add --token ${{ secrets.LAVA_OSS_TOKEN }} --uri https://lava-oss.qualcomm.com/RPC2 --username ${{ secrets.LAVA_OSS_USER }} production && lavacli -i production jobs submit ./renders/lava_job_definition.yaml" 2>&1)" || {
+            echo "$submit_output"
+            echo "summary=:x: LAVA job submission failed." >> "$GITHUB_OUTPUT"
+            exit 1
+          }
+          echo "$submit_output"
+          job_id="$(awk '/^[0-9]+$/ { id=$1 } END { print id }' <<< "$submit_output")"
+          if [ -z "$job_id" ]; then
+            echo "LAVA submission did not return a numeric job ID." >&2
+            echo "summary=:x: LAVA job submission failed." >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          job_url="https://lava-oss.qualcomm.com/scheduler/job/$job_id"
+          printf 'job_id=%s\njob_url=%s\n' "$job_id" "$job_url" >> "$GITHUB_OUTPUT"
+          echo "LAVA job: $job_url"
+          echo "JOB_ID=$job_id" >> "$GITHUB_ENV"
+
+      - name: Check LAVA job results
+        id: check_job
+        if: ${{ steps.submit_job.outputs.job_id != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          query_job() {
+            docker run -i --rm --workdir="$PWD" -v "$(dirname "$PWD")":"$(dirname "$PWD")" ${{ inputs.docker_image }} sh -c "lavacli identities add --token ${{ secrets.LAVA_OSS_TOKEN }} --uri https://lava-oss.qualcomm.com/RPC2 --username ${{ secrets.LAVA_OSS_USER }} production && lavacli -i production jobs show $JOB_ID"
+          }
+          trim() {
+            local value="$1"
+            value="${value#"${value%%[![:space:]]*}"}"
+            printf '%s' "${value%"${value##*[![:space:]]}"}"
+          }
+
+          state=""
+          start_time="$(date +%s)"
+          while [[ "$state" != "Finished" ]]; do
+            raw="$(query_job 2>&1 || true)"
+            if (( ($(date +%s) - start_time) / 3600 >= 5 )); then
+              echo "Timeout: five hours exceeded." >&2
+              echo "summary=:x: LAVA job exceeded time limit." >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+            state_line=""
+            while IFS= read -r line; do
+              if [[ "$line" =~ ^[[:space:]]*[Ss]tate[[:space:]]*: ]]; then
+                state_line="${line#*:}"
+              fi
+            done <<< "$raw"
+            if [[ -z "$state_line" ]]; then
+              echo "Could not retrieve LAVA job state; retrying in 30 seconds."
+              echo "$raw"
+              sleep 30
+              continue
+            fi
+            state="$(trim "$state_line")"
+            echo "Current LAVA state: $state"
+            if [[ "$state" != "Finished" ]]; then
+              sleep 30
+            fi
+          done
+
+          health=""
+          for attempt in 1 2 3; do
+            raw="$(query_job 2>&1 || true)"
+            health_line=""
+            while IFS= read -r line; do
+              if [[ "$line" =~ ^[[:space:]]*[Hh]ealth[[:space:]]*: ]]; then
+                health_line="${line#*:}"
+              fi
+            done <<< "$raw"
+            health="$(trim "$health_line")"
+            [[ -n "$health" ]] && break
+            echo "Could not retrieve LAVA job health (attempt $attempt/3); retrying in 10 seconds."
+            echo "$raw"
+            sleep 10
+          done
+          echo "LAVA job health: $health"
+          if [[ "$health" == "Complete" ]]; then
+            echo "summary=:heavy_check_mark: LAVA job completed." >> "$GITHUB_OUTPUT"
+          else
+            echo "summary=:x: LAVA job failed." >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+      - name: Fetch LAVA results JSON
+        id: fetch_results
+        if: ${{ always() && steps.submit_job.outputs.job_id != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          machine="${{ matrix.rootfs_matrix.machine }}"
+          image_type="${{ inputs.image_type }}"
+          mkdir -p lava-results
+          curl --fail --silent --show-error \
+            "https://lava-oss.qualcomm.com/api/v0.2/jobs/${JOB_ID}/tests/?limit=500" > results.json
+          suite_id="$(curl --fail --silent --show-error \
+            "https://lava-oss.qualcomm.com/api/v0.2/jobs/${JOB_ID}/suites/" \
+            | jq -r '.results[] | select(.name != "lava") | .id')"
+          if [[ -z "$suite_id" || "$suite_id" == *$'\n'* ]]; then
+            echo "Unable to determine one non-lava test suite for LAVA job ${JOB_ID}." >&2
+            exit 1
+          fi
+          jq --argjson suite_id "$suite_id" '
+            (if type == "object" and .results then .results else . end)
+            | map(select(.suite == $suite_id))
+            | map(select(.result == "pass" or .result == "fail" or .result == "skip" or .result == "error"))
+            | map({name: .name, result: .result})
+          ' results.json > "lava-results/Tests-${{ inputs.build_type }}-${machine}-${image_type}.json"
+
+      - name: Update summary
+        if: ${{ success() || failure() }}
+        shell: bash
+        run: |
+          if [[ "${{ steps.create_job_definition.outcome }}" == "failure" ]]; then
+            job_url=""
+            job_id=""
+          else
+            job_url="${{ steps.submit_job.outputs.job_url }}"
+            job_id="${{ steps.submit_job.outputs.job_id }}"
+          fi
+          echo "- [${{ inputs.image_type }} Job ${job_id} on ${{ matrix.rootfs_matrix.machine }}](${job_url})" > job_info.md
+
+      - name: Upload job info artifact
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: job_info_${{ inputs.build_type }}_${{ matrix.rootfs_matrix.machine }}_${{ inputs.image_type }}
+          path: job_info.md
+          if-no-files-found: warn
+
+      - name: Upload LAVA JSON file
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tests-${{ inputs.build_type }}-${{ matrix.rootfs_matrix.machine }}-${{ inputs.image_type }}
+          path: lava-results/*.json
+          if-no-files-found: warn
+
   resolve:
     name: Resolve LAVA category matrix
+    if: ${{ inputs.build_type == 'yocto' }}
     runs-on: ubuntu-latest
     outputs:
       category_matrix: ${{ steps.resolve.outputs.category_matrix }}
@@ -74,8 +280,8 @@ jobs:
           FLASH_TYPE: ${{ inputs.flash_type }}
         run: |
           set -euo pipefail
-          if [[ "$BUILD_TYPE" != "kbdev" && "$BUILD_TYPE" != "yocto" ]]; then
-            echo "Unsupported build type: $BUILD_TYPE" >&2
+          if [[ "$BUILD_TYPE" != "yocto" ]]; then
+            echo "Category jobs only support Yocto builds, not $BUILD_TYPE." >&2
             exit 1
           fi
           if [[ "$IMAGE_TYPE" != "multimedia" && "$IMAGE_TYPE" != "proprietary" ]]; then
@@ -83,19 +289,15 @@ jobs:
             exit 1
           fi
           if [[ -n "$FLASH_TYPE" && "$FLASH_TYPE" != "qdl" ]]; then
-            echo "Category jobs require qdl, not $FLASH_TYPE" >&2
+            echo "Category jobs require a qdl/qcomflash artifact, not $FLASH_TYPE" >&2
             exit 1
           fi
-          if [[ "$BUILD_TYPE" == "kbdev" && "$IMAGE_TYPE" != "multimedia" ]]; then
-            echo "KBDEV flat builds only publish the multimedia qcomflash archive." >&2
-            exit 1
-          fi
-
           matrix="$(python3 .github/scripts/resolve_lava_categories.py \
             --policy ci/LAVA_TEST_CATEGORIES.json \
             --machines ci/MACHINES.json \
             --rootfs-matrix "$ROOTFS_MATRIX" \
-            --build-type "$BUILD_TYPE")"
+            --build-type yocto \
+            --image-type "$IMAGE_TYPE")"
           category_count="$(jq '.include | length' <<< "$matrix")"
           if (( category_count > 256 )); then
             echo "Resolved $category_count category jobs, exceeding GitHub's 256-job matrix limit." >&2
@@ -114,18 +316,13 @@ jobs:
   category-test:
     name: Test ${{ matrix.machine }} ${{ inputs.image_type }} ${{ matrix.category }}
     needs: resolve
-    if: ${{ needs.resolve.outputs.has_jobs == 'true' }}
+    if: ${{ inputs.build_type == 'yocto' && needs.resolve.outputs.has_jobs == 'true' }}
     runs-on:
       group: GHA-Kernel-SelfHosted-RG
       labels: [self-hosted, kernel-prd-u2404-x64-large-od-ephem]
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.resolve.outputs.category_matrix) }}
-    env:
-      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-      AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION }}
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -142,7 +339,7 @@ jobs:
       - name: Download artifact URLs
         uses: actions/download-artifact@v4
         with:
-          name: ${{ inputs.build_type == 'kbdev' && 'artifact_urls.json' || format('{0}_artifact_urls.json', matrix.rootfs) }}
+          name: ${{ format('{0}_artifact_urls.json', matrix.rootfs) }}
           path: ${{ github.workspace }}
 
       - name: Resolve qcomflash archive URL
@@ -169,22 +366,7 @@ jobs:
           fi
           printf 'rootfs_url=%s\n' "${urls[0]}" >> "$GITHUB_OUTPUT"
 
-      - name: Create audio clips URL
-        id: audio_clips
-        if: ${{ matrix.category == 'multimedia-audio' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          audio_clips_url="$(aws s3 presign \
-            s3://qcom-prd-gh-artifacts/qualcomm-linux/test-media-assets/AudioClips.tar.gz \
-            --expires-in 196000)"
-          if [[ -z "$audio_clips_url" ]]; then
-            echo "Unable to create an AudioClips URL." >&2
-            exit 1
-          fi
-          printf 'audio_clips_url=%s\n' "$audio_clips_url" >> "$GITHUB_OUTPUT"
-
-      - name: Create category LAVA job definition
+      - name: Create grouped LAVA job definition
         id: create_job_definition
         uses: ./.github/actions/lava_category_render
         with:
@@ -196,10 +378,11 @@ jobs:
           lava_test_plans_ref: ${{ matrix.lava_test_plans_ref }}
           testkit_revision: ${{ matrix.testkit_revision }}
           test_definitions_repository: ${{ matrix.test_definitions_repository }}
+          legacy_suite: ${{ matrix.legacy_suite }}
+          test_timeout_minutes: ${{ matrix.test_timeout_minutes }}
           build_number: ${{ github.run_id }}-${{ github.run_attempt }}
           branch: ${{ inputs.branch }}
           pr_number: ${{ inputs.pr_number }}
-          audio_clips_url: ${{ steps.audio_clips.outputs.audio_clips_url }}
 
       - name: Submit LAVA job
         id: submit_job
@@ -408,7 +591,7 @@ jobs:
   aggregate:
     name: Aggregate ${{ matrix.machine }} ${{ inputs.image_type }} category results
     needs: [resolve, category-test]
-    if: ${{ always() && needs.resolve.outputs.has_jobs == 'true' }}
+    if: ${{ always() && inputs.build_type == 'yocto' && needs.resolve.outputs.has_jobs == 'true' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

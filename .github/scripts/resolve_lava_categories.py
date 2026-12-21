@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Resolve kernel-config LAVA category jobs from the target policy."""
+"""Resolve Yocto LAVA category jobs from the target policy."""
 
 import argparse
 import json
@@ -37,6 +37,12 @@ def require_string(value: Any, name: str) -> str:
 def require_string_list(value: Any, name: str) -> list[str]:
     if not isinstance(value, list) or any(not isinstance(item, str) or not item for item in value):
         raise PolicyError(f"{name} must be a list of non-empty strings")
+    return value
+
+
+def require_positive_integer(value: Any, name: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+        raise PolicyError(f"{name} must be a positive integer")
     return value
 
 
@@ -83,10 +89,15 @@ def validate_policy(policy: dict[str, Any], records: dict[str, dict[str, Any]]) 
         plan = require_string(category.get("plan"), f"categories.{name}.plan")
         if not plan.startswith("meta-qcom/qcom-distro/") or not plan.endswith(".yaml"):
             raise PolicyError(f"categories.{name}.plan must be a meta-qcom qcom-distro YAML path")
+        require_positive_integer(
+            category.get("test_timeout_minutes"), f"categories.{name}.test_timeout_minutes"
+        )
         requirements = category.get("requires", {})
         require_mapping(requirements, f"categories.{name}.requires")
 
     profiles = require_mapping(policy.get("profiles"), "profiles")
+    if set(profiles) != {"yocto"}:
+        raise PolicyError("profiles must contain only the yocto category profile")
     for build_type, selected in profiles.items():
         profile_categories = require_string_list(selected, f"profiles.{build_type}")
         if len(set(profile_categories)) != len(profile_categories):
@@ -94,6 +105,20 @@ def validate_policy(policy: dict[str, Any], records: dict[str, dict[str, Any]]) 
         for category in profile_categories:
             if category not in categories:
                 raise PolicyError(f"profiles.{build_type} references unknown category {category}")
+
+    legacy_suites = require_mapping(policy.get("legacy_suites"), "legacy_suites")
+    if set(legacy_suites) != set(profiles):
+        raise PolicyError("legacy_suites must match the category profiles")
+    for build_type in profiles:
+        image_suites = require_mapping(legacy_suites.get(build_type), f"legacy_suites.{build_type}")
+        for image_type in ("multimedia", "proprietary"):
+            suite = require_string(
+                image_suites.get(image_type), f"legacy_suites.{build_type}.{image_type}"
+            )
+            if not suite.startswith("Runner/plans/") or not suite.endswith(".yaml"):
+                raise PolicyError(
+                    f"legacy_suites.{build_type}.{image_type} must be a Runner/plans YAML path"
+                )
 
     targets = require_mapping(policy.get("targets"), "targets")
     unknown_targets = sorted(set(targets) - set(records))
@@ -210,7 +235,8 @@ def main() -> int:
     parser.add_argument("--machines", type=Path, required=True)
     parser.add_argument("--machine", action="append", default=[])
     parser.add_argument("--rootfs-matrix", help="JSON array emitted by the loading action")
-    parser.add_argument("--build-type", choices=("kbdev", "yocto"))
+    parser.add_argument("--build-type", choices=("yocto",))
+    parser.add_argument("--image-type", choices=("multimedia", "proprietary"), default="multimedia")
     parser.add_argument("--category", action="append", default=[])
     parser.add_argument("--check", action="store_true", help="Validate policy coverage without selecting jobs")
     parser.add_argument("--pretty", action="store_true")
@@ -224,12 +250,19 @@ def main() -> int:
             return 0
         if not args.build_type:
             raise PolicyError("--build-type is required unless --check is used")
-
         matrix = json.loads(args.rootfs_matrix) if args.rootfs_matrix is not None else None
         targets = selected_records(records, args.machine, matrix)
         requested_categories = parse_categories(args.category)
         source = require_mapping(policy["source"], "source")
         categories = require_mapping(policy["categories"], "categories")
+        legacy_suites = require_mapping(policy["legacy_suites"], "legacy_suites")
+        image_suites = require_mapping(
+            legacy_suites.get(args.build_type), f"legacy_suites.{args.build_type}"
+        )
+        legacy_suite = require_string(
+            image_suites.get(args.image_type),
+            f"legacy_suites.{args.build_type}.{args.image_type}",
+        )
         include: list[dict[str, Any]] = []
         target_include: list[dict[str, Any]] = []
         seen: set[tuple[str, str]] = set()
@@ -239,7 +272,7 @@ def main() -> int:
             if selected_categories and target["flash_type"] != "qdl":
                 raise PolicyError(
                     f"{target['machine']} uses unsupported flash type {target['flash_type']!r}; "
-                    "category jobs require qdl"
+                    "category jobs require a qdl/qcomflash artifact"
                 )
             if selected_categories and target["machine"] not in seen_targets:
                 seen_targets.add(target["machine"])
@@ -260,6 +293,8 @@ def main() -> int:
                         "rootfs": target["rootfs"],
                         "category": category,
                         "plan": categories[category]["plan"],
+                        "legacy_suite": legacy_suite,
+                        "test_timeout_minutes": categories[category]["test_timeout_minutes"],
                         "lava_test_plans_repository": source["repository"],
                         "lava_test_plans_ref": source["revision"],
                         "test_definitions_repository": source["test_definitions_repository"],

@@ -1,12 +1,12 @@
-name: Render LAVA category job
-description: Render one pinned meta-qcom LAVA category job from a qcomflash archive.
+name: Render Yocto LAVA category job
+description: Render one grouped Yocto legacy LAVA suite job from a qcomflash archive.
 
 inputs:
   category:
-    description: Category name from ci/LAVA_TEST_CATEGORIES.json
+    description: Yocto legacy suite group name from ci/LAVA_TEST_CATEGORIES.json
     required: true
   plan:
-    description: lava-test-plans category template path
+    description: lava-test-plans deployment template path
     required: true
   device:
     description: meta-qcom lava-test-plans device descriptor
@@ -26,6 +26,12 @@ inputs:
   test_definitions_repository:
     description: qcom-linux-testkit repository URL
     required: true
+  legacy_suite:
+    description: Pinned Yocto qcom-linux-testkit Runner/plans suite to split
+    required: true
+  test_timeout_minutes:
+    description: LAVA test action timeout for this legacy suite group
+    required: true
   build_number:
     description: LAVA build number used in the job name
     required: true
@@ -41,17 +47,13 @@ inputs:
     description: Pull request URL metadata
     required: false
     default: ""
-  audio_clips_url:
-    description: Optional audio clips archive URL
-    required: false
-    default: ""
 
 outputs:
   job_path:
     description: Absolute path to the rendered LAVA job YAML
     value: ${{ steps.render.outputs.job_path }}
   test_count:
-    description: Number of qcom-linux-testkit definitions in the rendered job
+    description: Number of testcase IDs expected from the rendered job
     value: ${{ steps.render.outputs.test_count }}
   expected_tests:
     description: JSON array of testcase IDs expected from the rendered job
@@ -88,6 +90,8 @@ runs:
       env:
         CATEGORY: ${{ inputs.category }}
         PLAN: ${{ inputs.plan }}
+        LEGACY_SUITE: ${{ inputs.legacy_suite }}
+        TEST_TIMEOUT_MINUTES: ${{ inputs.test_timeout_minutes }}
         DEVICE: ${{ inputs.device }}
         ROOTFS_URL: ${{ inputs.rootfs_url }}
         BUILD_NUMBER: ${{ inputs.build_number }}
@@ -96,7 +100,6 @@ runs:
         BRANCH: ${{ inputs.branch }}
         PR_NUMBER: ${{ inputs.pr_number }}
         PR_URL: ${{ inputs.pr_url }}
-        AUDIO_CLIPS_URL: ${{ inputs.audio_clips_url }}
       run: |
         set -euo pipefail
         # The submission container mounts GITHUB_WORKSPACE, so keep the rendered
@@ -106,6 +109,8 @@ runs:
         python3 "${GITHUB_WORKSPACE}/.github/scripts/render_lava_category.py" \
           --category "$CATEGORY" \
           --plan "$PLAN" \
+          --legacy-suite "$LEGACY_SUITE" \
+          --test-timeout-minutes "$TEST_TIMEOUT_MINUTES" \
           --device "$DEVICE" \
           --rootfs-url "$ROOTFS_URL" \
           --output-dir "$output_dir" \
@@ -118,8 +123,7 @@ runs:
           --pr-url "$PR_URL" \
           --workflow-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
           --workflow-run-id "$GITHUB_RUN_ID" \
-          --workflow-run-attempt "$GITHUB_RUN_ATTEMPT" \
-          --audio-clips-url "$AUDIO_CLIPS_URL"
+          --workflow-run-attempt "$GITHUB_RUN_ATTEMPT"
         echo "job_path=$(jq -r '.job_path' "$manifest")" >> "$GITHUB_OUTPUT"
         echo "test_count=$(jq -r '.test_count' "$manifest")" >> "$GITHUB_OUTPUT"
         echo "expected_tests=$(jq -c '.expected_tests' "$manifest")" >> "$GITHUB_OUTPUT"

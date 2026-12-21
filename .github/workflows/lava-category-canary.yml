@@ -1,5 +1,5 @@
-name: LAVA category canary
-run-name: "LAVA category canary: ${{ inputs.machine }} / ${{ inputs.category }}"
+name: Yocto LAVA category canary
+run-name: "Yocto LAVA category canary: ${{ inputs.machine }} / ${{ inputs.image_type }} / ${{ inputs.category }}"
 
 on:
   workflow_dispatch:
@@ -9,28 +9,23 @@ on:
         type: string
         required: true
         default: qcs6490-rb3gen2
-      build_type:
-        description: Category profile to validate
-        type: choice
-        required: true
-        default: kbdev
-        options:
-          - kbdev
-          - yocto
       category:
-        description: Enabled category from ci/LAVA_TEST_CATEGORIES.json
+        description: Yocto legacy suite group from ci/LAVA_TEST_CATEGORIES.json
         type: string
         required: true
-        default: kernel-baseport
+        default: rest
+      image_type:
+        description: Image type used to choose the legacy suite
+        type: choice
+        required: true
+        default: multimedia
+        options:
+          - multimedia
+          - proprietary
       rootfs_url:
         description: Exact qcomflash archive URL for the canary build
         type: string
         required: true
-      audio_clips_url:
-        description: Optional AudioClips archive URL for multimedia-audio validation
-        type: string
-        required: false
-        default: ""
       submit:
         description: Submit the rendered LAVA job
         type: boolean
@@ -44,7 +39,7 @@ on:
 
 jobs:
   resolve:
-    name: Resolve canary category
+    name: Resolve Yocto canary category
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.resolve.outputs.matrix }}
@@ -57,7 +52,7 @@ jobs:
         shell: bash
         env:
           MACHINE: ${{ inputs.machine }}
-          BUILD_TYPE: ${{ inputs.build_type }}
+          IMAGE_TYPE: ${{ inputs.image_type }}
           CATEGORY: ${{ inputs.category }}
         run: |
           set -euo pipefail
@@ -65,7 +60,8 @@ jobs:
             --policy ci/LAVA_TEST_CATEGORIES.json \
             --machines ci/MACHINES.json \
             --machine "$MACHINE" \
-            --build-type "$BUILD_TYPE" \
+            --build-type yocto \
+            --image-type "$IMAGE_TYPE" \
             --category "$CATEGORY")"
           jq . <<< "$matrix"
           printf 'matrix=%s\n' "$(jq -c '{include: .include}' <<< "$matrix")" >> "$GITHUB_OUTPUT"
@@ -97,8 +93,9 @@ jobs:
           lava_test_plans_ref: ${{ matrix.lava_test_plans_ref }}
           testkit_revision: ${{ matrix.testkit_revision }}
           test_definitions_repository: ${{ matrix.test_definitions_repository }}
+          legacy_suite: ${{ matrix.legacy_suite }}
+          test_timeout_minutes: ${{ matrix.test_timeout_minutes }}
           build_number: ${{ github.run_id }}-${{ github.run_attempt }}
-          audio_clips_url: ${{ inputs.audio_clips_url }}
 
       - name: Upload rendered category job
         uses: actions/upload-artifact@v4
@@ -258,7 +255,7 @@ jobs:
             echo "- Target: \`${{ matrix.machine }}\`"
             echo "- Category: \`${{ matrix.category }}\`"
             echo "- Plan: \`${{ matrix.plan }}\`"
-            echo "- Test definitions: \`$TEST_COUNT\`"
+            echo "- Expected test cases: \`$TEST_COUNT\`"
             if [ -n "$JOB_URL" ]; then
               echo "- LAVA job: [$JOB_URL]($JOB_URL)"
             else

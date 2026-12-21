@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate and combine category LAVA results for one legacy target artifact."""
+"""Validate and combine Yocto category LAVA results for one legacy target artifact."""
 
 import argparse
 import json
@@ -102,7 +102,7 @@ def main() -> int:
             job_url = require_string(status.get("job_url"), f"{category}.job_url")
             test_count = status.get("test_count", "unknown")
             job_lines.append(
-                f"- {category}: [LAVA job {job_id}]({job_url}) ({test_count} test definitions)"
+                f"- {category}: [LAVA job {job_id}]({job_url}) ({test_count} test cases)"
             )
 
         args.result_output.parent.mkdir(parents=True, exist_ok=True)
