@@ -224,7 +224,17 @@ jobs:
           else
             echo "has_jobs=false" >> "$GITHUB_OUTPUT"
           fi
+          # Write the pre-fetched legacy suite to a file for downstream jobs.
+          jq -r '.legacy_suite_b64' <<< "$matrix" > legacy_suite_b64.txt
           echo "Resolved $category_count category jobs."
+
+      - name: Upload pre-fetched legacy suite
+        if: ${{ steps.resolve.outputs.has_jobs == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: legacy-suite-${{ inputs.image_type }}
+          path: legacy_suite_b64.txt
+          if-no-files-found: error
 
   category-test:
     name: Test ${{ matrix.machine }} ${{ inputs.image_type }} ${{ matrix.category }}
@@ -258,6 +268,12 @@ jobs:
           name: ${{ format('{0}_artifact_urls.json', matrix.rootfs) }}
           path: ${{ github.workspace }}
 
+      - name: Download pre-fetched legacy suite
+        uses: actions/download-artifact@v4
+        with:
+          name: legacy-suite-${{ inputs.image_type }}
+          path: ${{ github.workspace }}
+
       - name: Resolve qcomflash archive URL
         id: rootfs
         shell: bash
@@ -282,6 +298,14 @@ jobs:
           fi
           printf 'rootfs_url=%s\n' "${urls[0]}" >> "$GITHUB_OUTPUT"
 
+      - name: Read pre-fetched legacy suite
+        id: suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          suite_b64="$(cat legacy_suite_b64.txt)"
+          echo "legacy_suite_b64=$suite_b64" >> "$GITHUB_OUTPUT"
+
       - name: Create grouped LAVA job definition
         id: create_job_definition
         uses: ./.github/actions/lava_category_render
@@ -292,7 +316,7 @@ jobs:
           rootfs_url: ${{ steps.rootfs.outputs.rootfs_url }}
           testkit_revision: ${{ matrix.testkit_revision }}
           test_definitions_repository: ${{ matrix.test_definitions_repository }}
-          legacy_suite_b64: ${{ matrix.legacy_suite_b64 }}
+          legacy_suite_b64: ${{ steps.suite.outputs.legacy_suite_b64 }}
           group_rules_json: ${{ matrix.group_rules_json }}
           test_timeout_minutes: ${{ matrix.test_timeout_minutes }}
           build_number: ${{ github.run_id }}-${{ github.run_attempt }}

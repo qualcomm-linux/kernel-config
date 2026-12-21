@@ -366,16 +366,17 @@ def main() -> int:
                         "rootfs": target["rootfs"],
                         "category": category,
                         "legacy_suite": legacy_suite,
-                        "legacy_suite_b64": legacy_suite_b64,
                         "test_timeout_minutes": categories[category]["test_timeout_minutes"],
-                        "lava_test_plans_repository": source["repository"],
-                        "lava_test_plans_ref": source["revision"],
                         "test_definitions_repository": source["test_definitions_repository"],
                         "testkit_revision": source["testkit_revision"],
                         "group_rules_json": group_rules_json,
                     }
                 )
-        result = {"include": include, "targets": {"include": target_include}}
+        result = {
+            "include": include,
+            "targets": {"include": target_include},
+            "legacy_suite_b64": legacy_suite_b64,
+        }
         print(json.dumps(result, indent=2 if args.pretty else None, separators=None if args.pretty else (",", ":")))
         return 0
     except (PolicyError, json.JSONDecodeError) as error:

@@ -65,6 +65,14 @@ jobs:
             --category "$CATEGORY")"
           jq . <<< "$matrix"
           printf 'matrix=%s\n' "$(jq -c '{include: .include}' <<< "$matrix")" >> "$GITHUB_OUTPUT"
+          jq -r '.legacy_suite_b64' <<< "$matrix" > legacy_suite_b64.txt
+
+      - name: Upload pre-fetched legacy suite
+        uses: actions/upload-artifact@v4
+        with:
+          name: canary-legacy-suite
+          path: legacy_suite_b64.txt
+          if-no-files-found: error
 
   canary:
     name: "${{ matrix.machine }} / ${{ matrix.category }}"
@@ -83,6 +91,20 @@ jobs:
       - name: Checkout kernel-config
         uses: actions/checkout@v4
 
+      - name: Download pre-fetched legacy suite
+        uses: actions/download-artifact@v4
+        with:
+          name: canary-legacy-suite
+          path: ${{ github.workspace }}
+
+      - name: Read pre-fetched legacy suite
+        id: suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          suite_b64="$(cat legacy_suite_b64.txt)"
+          echo "legacy_suite_b64=$suite_b64" >> "$GITHUB_OUTPUT"
+
       - name: Render category job
         id: render
         uses: ./.github/actions/lava_category_render
@@ -93,7 +115,7 @@ jobs:
           rootfs_url: ${{ inputs.rootfs_url }}
           testkit_revision: ${{ matrix.testkit_revision }}
           test_definitions_repository: ${{ matrix.test_definitions_repository }}
-          legacy_suite_b64: ${{ matrix.legacy_suite_b64 }}
+          legacy_suite_b64: ${{ steps.suite.outputs.legacy_suite_b64 }}
           group_rules_json: ${{ matrix.group_rules_json }}
           test_timeout_minutes: ${{ matrix.test_timeout_minutes }}
           build_number: ${{ github.run_id }}-${{ github.run_attempt }}
