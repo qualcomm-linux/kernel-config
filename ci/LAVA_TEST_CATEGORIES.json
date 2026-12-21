@@ -84,7 +84,9 @@
       ]
     },
     "kaanapali-mtp": {
-      "exclude": []
+      "exclude": [
+        "audio"
+      ]
     },
     "hamoa-iot-evk": {
       "exclude": []
@@ -102,7 +104,11 @@
       "exclude": []
     },
     "hawi-mtp": {
-      "exclude": []
+      "exclude": [
+        "audio",
+        "video",
+        "display"
+      ]
     },
     "eliza-cqs-evk-emmc": {
       "exclude": []
@@ -111,7 +117,11 @@
       "exclude": []
     },
     "nord-rrd": {
-      "exclude": []
+      "exclude": [
+        "audio",
+        "video",
+        "display"
+      ]
     }
   }
 }
