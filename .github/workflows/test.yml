@@ -119,11 +119,19 @@ jobs:
           LAVA_NAME: ${{ matrix.rootfs_matrix.lavaname }}
           rootfs: ${{ matrix.rootfs_matrix.rootfs }}
 
+      - name: Copy rendered job into workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p lava-kbdev-jobs
+          cp ../job_render/renders/lava_job_definition.yaml lava-kbdev-jobs/
+          echo "Copied KBDEV job to $GITHUB_WORKSPACE/lava-kbdev-jobs/"
+
       - name: Submit, poll, and fetch LAVA results
         id: lava
         uses: ./.github/actions/lava_submit_and_wait
         with:
-          job_path: ../job_render/renders/lava_job_definition.yaml
+          job_path: lava-kbdev-jobs/lava_job_definition.yaml
           docker_image: ${{ inputs.docker_image }}
           build_type: ${{ inputs.build_type }}
           machine: ${{ matrix.rootfs_matrix.machine }}
