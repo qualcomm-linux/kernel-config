@@ -39,7 +39,7 @@ topics:
   - name: tech/bus/pci/all
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/bus/pci/all
-    sha: 40ccfeb3fb976713aa9b94e75dea44971d59c5a7
+    sha: b4ed93d85dd4d95ee95ee42d7645dffdcd755949
   - name: tech/bus/usb/all
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/bus/usb/all
@@ -47,7 +47,7 @@ topics:
   - name: tech/debug/hwtracing
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/debug/hwtracing
-    sha: 319c9cacbb7ece96bd0d9263d0a513f065685bf8
+    sha: 5d4f9f59fef7df950832fc3aa7db2598fd82ec11
   - name: tech/debug/rdbg
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/debug/rdbg
@@ -67,11 +67,11 @@ topics:
   - name: tech/mm/camss
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mm/camss
-    sha: b0eaa0101a1c6bd018a06c933c851f46362c0c64
+    sha: 618dcf63e162efb1894705fa48566107c0923722
   - name: tech/mm/drm
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mm/drm
-    sha: 7531f6914d7dcd474ab2950a6e8957d93b77931b
+    sha: 2fbe0b3c6ad19de6c2fada799440666b040b37a2
   - name: tech/mm/fastrpc
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mm/fastrpc
@@ -123,7 +123,7 @@ topics:
   - name: tech/storage/all
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/storage/all
-    sha: 2f44a3fc5aa63729f614c763c23745ef1a27abe9
+    sha: eeddd76d0f1bb502344b7bfa80acb987190fca9d
   - name: tech/virt/gunyah
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/virt/gunyah
@@ -151,7 +151,7 @@ topics:
   - name: tech/all/dt/hamoa
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/dt/hamoa
-    sha: 9a7701bf4e4755732fae5d22a1e311975e3a728b
+    sha: 1a46571a1a70c236ecde2e9e5e1924368452a294
   - name: tech/all/dt/glymur
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/dt/glymur
@@ -175,15 +175,15 @@ topics:
   - name: tech/all/shikra
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/shikra
-    sha: 42abc7330db8e26bf46a27cd370c5b7e505d0df2
+    sha: cf1c58708dd99feef340bb71a0f6f81462bbe39d
   - name: tech/all/config
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/config
-    sha: 85846e4bf1e5393b15d9ea8a201aae47f07005fb
+    sha: f7c40ad851e5ed77631a1cb9cf18d5399b8927e6
   - name: tech/overlay/dt
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/overlay/dt
-    sha: 69914ab1823b662ceb780996d9ccd153d77a6688
+    sha: 99eeb4e05b77baba01e7088355be6b83ecd5d610
   - name: tech/all/workaround
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/all/workaround
@@ -195,7 +195,7 @@ topics:
   - name: tech/noup/debug/all
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/noup/debug/all
-    sha: e9f185766cb15964af52eee4f437fec18b4e92ac
+    sha: 16b0aa0d0db33c8be629b3399cf13de45042c5e5
   - name: tech/hwe/unoq
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/hwe/unoq
