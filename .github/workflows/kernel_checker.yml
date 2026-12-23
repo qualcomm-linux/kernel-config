@@ -19,6 +19,11 @@ on:
         description: Target repository
         type: string
         required: true
+      rerere_cache:
+        description: Shared rerere cache used by automerge
+        type: string
+        required: false
+        default: https://github.com/qualcomm-linux/kernel-rrcache
 
 jobs:
   init-status:
@@ -42,6 +47,8 @@ jobs:
       base_branch: ${{ inputs.ref }}
       pr_number: ${{ inputs.pr }}
       topic_repo: ${{ inputs.repo }}
+      config_ref: ${{ github.ref_name }}
+      rerere_cache: ${{ inputs.rerere_cache }}
     strategy:
       matrix:
         check: [check-patch-compliance, check-uapi-headers, sparse-check, checkpatch,
