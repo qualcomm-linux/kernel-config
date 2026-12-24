@@ -71,7 +71,7 @@ topics:
   - name: tech/mm/drm
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mm/drm
-    sha: 2fbe0b3c6ad19de6c2fada799440666b040b37a2
+    sha: 18dc00d4d482d9aa3aae674f9b142ee8dcb35173
   - name: tech/mm/fastrpc
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mm/fastrpc
@@ -91,7 +91,7 @@ topics:
   - name: tech/net/ath
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/net/ath
-    sha: 27785d0a95214a35336a632a1d3f36625bcdb07d
+    sha: 8fa4cade9e9e0453f00c7a7ee9e907d1f3ec69db
   - name: tech/net/eth
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/net/eth
@@ -203,4 +203,4 @@ topics:
   - name: early/hwe/nord
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: early/hwe/nord
-    sha: 132be6b08d717b412d4b1433091bc2abc0331edd
+    sha: 3a4712559b34f5599edddf88f3188b976ed24672
