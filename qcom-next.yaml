@@ -7,7 +7,7 @@ topics:
   - name: tech/bsp/clk
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/bsp/clk
-    sha: 6d8ea74ea43599fb9dbc9250dc1e675bc7db23da
+    sha: e6d2183727cf1b22d1a47c5478bf4cb72c7a8899
   - name: tech/bsp/devfreq
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/bsp/devfreq
@@ -43,7 +43,7 @@ topics:
   - name: tech/bus/usb/all
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/bus/usb/all
-    sha: 0c405bde472c3e73361ed657023bb27a5b25a5e3
+    sha: 39f2c2da1aa8a5a4e6bd2f71f04db736498a09bc
   - name: tech/debug/hwtracing
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/debug/hwtracing
@@ -55,7 +55,7 @@ topics:
   - name: tech/pmic/all
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/pmic/all
-    sha: a930257596a975fbfd24c68b65ced4c81bfd4941
+    sha: 0fa70a8ba37406e7883896fa05fe4e9bd73b21f2
   - name: tech/mem/all
     repo: "https://github.com/qualcomm-linux/kernel-topics.git"
     branch: tech/mem/all
